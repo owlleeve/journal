@@ -1,0 +1,58 @@
+:root {
+  /* Core Owlleeve Palette (Soft Dusty Blue + Electric Blue Identity) */
+  --color-electric: #244BFF;
+  --color-electric-hover: #1D3FE0;
+  --color-electric-soft: rgba(36, 75, 255, 0.12);
+  --color-navy: #52658F;
+  --color-navy-deep: #43547A;
+  --color-navy-elevated: #5E729E;
+  --color-periwinkle: #A7B8FF;
+  --color-periwinkle-muted: #C2CEFA;
+  --color-lavender-soft: #E9EDFF;
+  --color-cream: #FAF7F2;
+  --color-cream-subtle: #F3EEE5;
+  --color-cream-border: #E5DFD3;
+  --color-ice: #F4F6FF;
+  --color-ice-paper: #F8F9FF;
+  --color-ice-border: #DCE2F7;
+
+  /* Ink & Text (Soft, Cozy, High Readability — No Pure Black or Harsh Navy) */
+  --ink-on-dark: #F7F8FF;
+  --ink-on-dark-muted: #E3E8FC;
+  --ink-on-dark-subtle: #C8D3F5;
+  --ink-on-light: #314266;
+  --ink-on-light-muted: #52658F;
+  --ink-on-light-subtle: #7486AD;
+
+  /* Semantic */
+  --color-public-bg: #E2F5EE;
+  --color-public-ink: #16654D;
+  --color-private-bg: #E7ECFF;
+  --color-private-ink: #244BFF;
+  --color-draft-bg: #FFF3DD;
+  --color-draft-ink: #8C5A08;
+  --color-danger: #D94857;
+  --color-danger-soft: rgba(217, 72, 87, 0.16);
+
+  /* Soft Controlled Glass (Floating Controls & Auth/Private Panels Only) */
+  --glass-bg: rgba(67, 84, 122, 0.54);
+  --glass-bg-light: rgba(244, 246, 255, 0.16);
+  --glass-border: rgba(244, 246, 255, 0.28);
+  --glass-blur: blur(14px);
+
+  /* Typography */
+  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Layout & Radii */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --nav-height: 72px;
+  --container-max: 1160px;
+
+  /* Transitions */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

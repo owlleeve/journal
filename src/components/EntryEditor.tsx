@@ -1,0 +1,941 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import {
+  Bold,
+  Check,
+  Cloud,
+  CloudOff,
+  Eye,
+  Globe,
+  Heading2,
+  ImagePlus,
+  Italic,
+  Link2,
+  List,
+  Loader2,
+  Lock,
+  PenLine,
+  Quote,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { AuthenticatedImage } from '@/components/AuthenticatedImage';
+import { useChapters, useTags } from '@/hooks/useSiteSettings';
+import { isFirebaseConfigured } from '@/lib/firebase';
+import { createNewEntryId, moveEntryToTrash, saveEntry } from '@/services/entries';
+import {
+  deleteMediaAsset,
+  uploadEntryCover,
+  uploadEntryInlineImage,
+  validateImageFile,
+} from '@/services/media';
+import {
+  MOOD_OPTIONS,
+  type EntryAttachment,
+  type EntryStatus,
+  type EntryVisibility,
+  type JournalEntry,
+  type MediaAsset,
+  type MoodKey,
+} from '@/types/journal';
+import { countWords, estimateReadingTime, todayIsoDate } from '@/utils/text';
+
+interface EntryEditorProps {
+  initialEntry?: JournalEntry | null;
+  mode: 'create' | 'edit';
+}
+
+type AutosaveState = 'idle' | 'local' | 'syncing' | 'saved' | 'error';
+
+interface LocalDraftPayload {
+  entryId: string | null;
+  title: string;
+  excerpt: string;
+  content: string;
+  coverImage: MediaAsset | null;
+  attachments: EntryAttachment[];
+  chapterId: string | null;
+  tags: string[];
+  mood: MoodKey | null;
+  storyDate: string;
+  status: EntryStatus;
+  visibility: EntryVisibility;
+  savedAt: string;
+}
+
+export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: chapters = [] } = useChapters();
+  const { data: existingTags = [] } = useTags();
+
+  const storageKey = useMemo(
+    () => (mode === 'edit' && initialEntry ? `owlleeve:draft:${initialEntry.id}` : 'owlleeve:draft:new'),
+    [mode, initialEntry]
+  );
+
+  // Restore unsaved local draft if available (for new entries, or newer local edits)
+  const initialLocal = useMemo<LocalDraftPayload | null>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as LocalDraftPayload;
+      if (mode === 'edit' && initialEntry?.updatedAt && parsed.savedAt) {
+        if (new Date(parsed.savedAt).getTime() <= new Date(initialEntry.updatedAt).getTime()) {
+          return null;
+        }
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }, [mode, initialEntry?.updatedAt, storageKey]);
+
+  const [entryId, setEntryId] = useState<string | null>(
+    initialEntry?.id ?? initialLocal?.entryId ?? null
+  );
+  const [title, setTitle] = useState(initialEntry?.title ?? initialLocal?.title ?? '');
+  const [excerpt, setExcerpt] = useState(initialEntry?.excerpt ?? initialLocal?.excerpt ?? '');
+  const [content, setContent] = useState(initialEntry?.content ?? initialLocal?.content ?? '');
+  const [coverImage, setCoverImage] = useState<MediaAsset | null>(
+    initialEntry?.coverImage ?? initialLocal?.coverImage ?? null
+  );
+  const [attachments, setAttachments] = useState<EntryAttachment[]>(
+    initialEntry?.attachments ?? initialLocal?.attachments ?? []
+  );
+  const [chapterId, setChapterId] = useState<string | null>(
+    initialEntry?.chapterId ?? initialLocal?.chapterId ?? null
+  );
+  const [tags, setTags] = useState<string[]>(initialEntry?.tags ?? initialLocal?.tags ?? []);
+  const [tagInput, setTagInput] = useState('');
+  const [mood, setMood] = useState<MoodKey | null>(initialEntry?.mood ?? initialLocal?.mood ?? null);
+  const [storyDate, setStoryDate] = useState(
+    initialEntry?.storyDate ?? initialLocal?.storyDate ?? todayIsoDate()
+  );
+  const [status, setStatus] = useState<EntryStatus>(
+    initialEntry?.status ?? initialLocal?.status ?? 'draft'
+  );
+  const [visibility, setVisibility] = useState<EntryVisibility>(
+    initialEntry?.visibility ?? initialLocal?.visibility ?? 'private'
+  );
+
+  const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write');
+  const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
+  const [lastSavedTime, setLastSavedTime] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [pendingCoverPreview, setPendingCoverPreview] = useState<string | null>(null);
+  const [uploadingInline, setUploadingInline] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (pendingCoverPreview) URL.revokeObjectURL(pendingCoverPreview);
+    };
+  }, [pendingCoverPreview]);
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const hasInteractedRef = useRef(false);
+  const debounceTimerRef = useRef<number | null>(null);
+  const lastSyncedSnapshotRef = useRef<string>('');
+
+  // Auto-grow writing area height flexibly as content grows
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el || activeTab !== 'write') return;
+    el.style.height = 'auto';
+    const minH = window.innerWidth <= 640 ? 280 : 400;
+    el.style.height = `${Math.max(minH, el.scrollHeight)}px`;
+  }, [content, activeTab]);
+
+  const editableSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        title,
+        excerpt,
+        content,
+        coverImage,
+        attachments,
+        chapterId,
+        tags,
+        mood,
+        storyDate,
+        status,
+        visibility,
+      }),
+    [title, excerpt, content, coverImage, attachments, chapterId, tags, mood, storyDate, status, visibility]
+  );
+
+  const wordCount = useMemo(() => countWords(content), [content]);
+  const readingMinutes = useMemo(() => estimateReadingTime(wordCount), [wordCount]);
+  const selectedChapterName = useMemo(
+    () => chapters.find((c) => c.id === chapterId)?.name ?? null,
+    [chapters, chapterId]
+  );
+
+  const persistToFirestore = useCallback(
+    async (overrides?: {
+      status?: EntryStatus;
+      visibility?: EntryVisibility;
+      coverImage?: MediaAsset | null;
+      id?: string;
+    }) => {
+      if (!isFirebaseConfigured) return null;
+      const effectiveStatus = overrides?.status ?? status;
+      const effectiveVisibility = overrides?.visibility ?? visibility;
+      const effectiveCover =
+        overrides && 'coverImage' in overrides ? (overrides.coverImage ?? null) : coverImage;
+      const effectiveId = overrides?.id ?? entryId ?? undefined;
+
+      setAutosaveState('syncing');
+      setErrorMsg(null);
+      try {
+        const saved = await saveEntry({
+          id: effectiveId,
+          title,
+          excerpt,
+          content,
+          coverImage: effectiveCover,
+          attachments,
+          chapterId,
+          chapterName: selectedChapterName,
+          tags,
+          mood,
+          storyDate,
+          status: effectiveStatus,
+          visibility: effectiveVisibility,
+        });
+
+        setEntryId(saved.id);
+        setStatus(saved.status);
+        setVisibility(saved.visibility);
+        lastSyncedSnapshotRef.current = JSON.stringify({
+          title,
+          excerpt,
+          content,
+          coverImage: effectiveCover,
+          attachments,
+          chapterId,
+          tags,
+          mood,
+          storyDate,
+          status: saved.status,
+          visibility: saved.visibility,
+        });
+        setAutosaveState('saved');
+        setLastSavedTime(
+          new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        );
+
+        await queryClient.invalidateQueries({ queryKey: ['archive'] });
+        await queryClient.invalidateQueries({ queryKey: ['owner-entries'] });
+        await queryClient.invalidateQueries({ queryKey: ['entry-detail'] });
+
+        return saved;
+      } catch (err) {
+        setAutosaveState('error');
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to sync with Firestore.');
+        return null;
+      }
+    },
+    [
+      entryId,
+      title,
+      excerpt,
+      content,
+      coverImage,
+      attachments,
+      chapterId,
+      selectedChapterName,
+      tags,
+      mood,
+      storyDate,
+      status,
+      visibility,
+      queryClient,
+    ]
+  );
+
+  // Immediate localStorage persistence + 2.5s debounced Firestore sync
+  useEffect(() => {
+    if (!hasInteractedRef.current) return;
+    if (editableSnapshot === lastSyncedSnapshotRef.current) return;
+
+    const payload: LocalDraftPayload = {
+      entryId,
+      title,
+      excerpt,
+      content,
+      coverImage,
+      attachments,
+      chapterId,
+      tags,
+      mood,
+      storyDate,
+      status,
+      visibility,
+      savedAt: new Date().toISOString(),
+    };
+
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(payload));
+      setAutosaveState('local');
+    } catch {
+      // Ignore quota errors
+    }
+
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+
+    const hasContent = Boolean(title.trim() || content.trim());
+    if (isFirebaseConfigured && hasContent) {
+      debounceTimerRef.current = window.setTimeout(() => {
+        void persistToFirestore();
+      }, 2500);
+    }
+
+    return () => {
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [editableSnapshot, entryId, storageKey, persistToFirestore, title, excerpt, content, coverImage, attachments, chapterId, tags, mood, storyDate, status, visibility]);
+
+  const markDirty = () => {
+    hasInteractedRef.current = true;
+  };
+
+  const insertMarkdown = (before: string, after = '', placeholder = '') => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = content.slice(start, end) || placeholder;
+    const next = `${content.slice(0, start)}${before}${selected}${after}${content.slice(end)}`;
+    markDirty();
+    setContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + before.length + selected.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleCoverSelect = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+    setErrorMsg(null);
+    if (pendingCoverPreview) URL.revokeObjectURL(pendingCoverPreview);
+    setPendingCoverFile(file);
+    setPendingCoverPreview(URL.createObjectURL(file));
+  };
+
+  const handleCancelPendingCover = () => {
+    if (pendingCoverPreview) URL.revokeObjectURL(pendingCoverPreview);
+    setPendingCoverFile(null);
+    setPendingCoverPreview(null);
+  };
+
+  const handleConfirmCoverUpload = async () => {
+    if (!pendingCoverFile) return;
+    if (!isFirebaseConfigured) {
+      setErrorMsg('Configure Firebase first to upload cover images.');
+      return;
+    }
+
+    setUploadingCover(true);
+    setErrorMsg(null);
+    let newlyUploaded: MediaAsset | null = null;
+    try {
+      const targetId = entryId || createNewEntryId();
+      const previousPublicId = coverImage?.publicId;
+      newlyUploaded = await uploadEntryCover(targetId, pendingCoverFile, visibility);
+
+      // Persist the new cover reference to Firestore BEFORE deleting the old asset
+      const saved = await persistToFirestore({ id: targetId, coverImage: newlyUploaded });
+      if (!saved) {
+        // Roll back orphan upload so old cover remains intact
+        await deleteMediaAsset(newlyUploaded.publicId).catch(() => {});
+        throw new Error('Could not save new cover image to Firestore. Previous cover was kept.');
+      }
+
+      markDirty();
+      setCoverImage(newlyUploaded);
+      handleCancelPendingCover();
+
+      if (previousPublicId && previousPublicId !== newlyUploaded.publicId) {
+        void deleteMediaAsset(previousPublicId).catch(() => {});
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Cover upload failed.');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleRemoveCover = async () => {
+    const oldPublicId = coverImage?.publicId;
+    if (!oldPublicId) {
+      setCoverImage(null);
+      return;
+    }
+
+    setUploadingCover(true);
+    setErrorMsg(null);
+    try {
+      if (entryId && isFirebaseConfigured) {
+        const saved = await persistToFirestore({ coverImage: null });
+        if (!saved) {
+          throw new Error('Failed to remove cover reference in Firestore.');
+        }
+      }
+      markDirty();
+      setCoverImage(null);
+      void deleteMediaAsset(oldPublicId).catch(() => {});
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to remove cover image.');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleInlineImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !isFirebaseConfigured) return;
+
+    const validationError = validateImageFile(file);
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+
+    setUploadingInline(true);
+    setErrorMsg(null);
+    try {
+      const targetId = entryId || createNewEntryId();
+      if (!entryId) setEntryId(targetId);
+      const uploaded = await uploadEntryInlineImage(targetId, visibility, file);
+      markDirty();
+      setAttachments((prev) => [...prev, uploaded]);
+      insertMarkdown(`\n![${uploaded.name}](${uploaded.secureUrl})\n`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed.');
+    } finally {
+      setUploadingInline(false);
+    }
+  };
+
+  const addTag = (raw: string) => {
+    const clean = raw.trim().toLowerCase().replace(/^#/, '');
+    if (!clean || tags.includes(clean)) return;
+    markDirty();
+    setTags((prev) => [...prev, clean]);
+    setTagInput('');
+  };
+
+  const removeTag = (tagToRemove: string) => {
+    markDirty();
+    setTags((prev) => prev.filter((t) => t !== tagToRemove));
+  };
+
+  const handleExplicitSave = async (targetStatus: EntryStatus) => {
+    if (!title.trim() && !content.trim()) {
+      setErrorMsg('Write a title or some content before saving.');
+      return;
+    }
+    if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
+    setSubmitting(true);
+    const saved = await persistToFirestore({ status: targetStatus });
+    setSubmitting(false);
+    if (saved) {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        // Ignore
+      }
+      if (targetStatus === 'published') {
+        navigate(`/entry/${saved.slug}`);
+      } else if (mode === 'create') {
+        navigate(`/edit/${saved.id}`, { replace: true });
+      }
+    }
+  };
+
+  const handleMoveToTrash = async () => {
+    if (!entryId) return;
+    const confirmed = window.confirm(
+      'Move this entry to Trash? You can restore it later from Settings → Trash.'
+    );
+    if (!confirmed) return;
+    setSubmitting(true);
+    try {
+      await moveEntryToTrash(entryId);
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {
+        // Ignore
+      }
+      await queryClient.invalidateQueries({ queryKey: ['archive'] });
+      await queryClient.invalidateQueries({ queryKey: ['trashed-entries'] });
+      navigate('/archive');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to move entry to Trash.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="editor-layout">
+      {/* Main Writing Canvas */}
+      <section className="editor-main paper-surface">
+        <div className="editor-topbar">
+          <div className="editor-tabs">
+            <button
+              type="button"
+              className={`editor-tab${activeTab === 'write' ? ' editor-tab--active' : ''}`}
+              onClick={() => setActiveTab('write')}
+            >
+              <PenLine size={14} /> Write
+            </button>
+            <button
+              type="button"
+              className={`editor-tab${activeTab === 'preview' ? ' editor-tab--active' : ''}`}
+              onClick={() => setActiveTab('preview')}
+            >
+              <Eye size={14} /> Preview
+            </button>
+          </div>
+
+          <div className="editor-autosave" aria-live="polite">
+            {autosaveState === 'syncing' && (
+              <>
+                <Loader2 size={14} className="spin" /> Syncing to Firestore…
+              </>
+            )}
+            {autosaveState === 'saved' && (
+              <>
+                <Check size={14} /> Saved {lastSavedTime}
+              </>
+            )}
+            {autosaveState === 'local' && (
+              <>
+                <Cloud size={14} /> Saved locally · syncing soon
+              </>
+            )}
+            {autosaveState === 'error' && (
+              <span className="editor-autosave--error">
+                <CloudOff size={14} /> Sync failed (saved locally)
+              </span>
+            )}
+            {autosaveState === 'idle' && (
+              <span>
+                {wordCount.toLocaleString()} words · {readingMinutes} min read
+              </span>
+            )}
+          </div>
+        </div>
+
+        {errorMsg && <div className="editor-error">{errorMsg}</div>}
+
+        {activeTab === 'write' ? (
+          <div className="editor-fields">
+            <input
+              type="text"
+              className="editor-title-input serif-title"
+              placeholder="Title of your story…"
+              value={title}
+              onChange={(e) => {
+                markDirty();
+                setTitle(e.target.value);
+              }}
+            />
+
+            <input
+              type="text"
+              className="editor-excerpt-input"
+              placeholder="Short excerpt (optional — shown on Archive for public entries)"
+              value={excerpt}
+              onChange={(e) => {
+                markDirty();
+                setExcerpt(e.target.value);
+              }}
+            />
+
+            <div className="editor-canvas-card">
+              <div className="editor-toolbar" role="toolbar" aria-label="Markdown formatting">
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Bold"
+                  onClick={() => insertMarkdown('**', '**', 'bold text')}
+                >
+                  <Bold size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Italic"
+                  onClick={() => insertMarkdown('*', '*', 'italic text')}
+                >
+                  <Italic size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Heading"
+                  onClick={() => insertMarkdown('\n## ', '', 'Section heading')}
+                >
+                  <Heading2 size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Quote"
+                  onClick={() => insertMarkdown('\n> ', '', 'A quiet thought')}
+                >
+                  <Quote size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Bullet list"
+                  onClick={() => insertMarkdown('\n- ', '', 'List item')}
+                >
+                  <List size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="toolbar-btn"
+                  title="Link"
+                  onClick={() => insertMarkdown('[', '](https://)', 'link text')}
+                >
+                  <Link2 size={15} />
+                </button>
+                <label
+                  className="toolbar-btn"
+                  title={
+                    visibility === 'public'
+                      ? 'Insert inline image (max 5 MB, WebP/JPEG)'
+                      : 'Insert Private inline image (authenticated Owner-only delivery, max 5 MB)'
+                  }
+                >
+                  {uploadingInline ? <Loader2 size={15} className="spin" /> : <ImagePlus size={15} />}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={(e) => void handleInlineImageUpload(e)}
+                    disabled={uploadingInline}
+                  />
+                </label>
+              </div>
+
+              {visibility === 'private' && (
+                <p className="editor-privacy-hint">
+                  Private cover &amp; inline photos use Cloudinary authenticated delivery and are only
+                  accessible to the signed-in Owner (never exposed in public Archive previews).
+                </p>
+              )}
+
+              <textarea
+                ref={textareaRef}
+                className="editor-textarea"
+                placeholder="Begin writing in Markdown…"
+                value={content}
+                onChange={(e) => {
+                  markDirty();
+                  setContent(e.target.value);
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="editor-preview">
+            {coverImage && (
+              <AuthenticatedImage
+                asset={coverImage}
+                alt={title || 'Cover preview'}
+                className="editor-preview__cover"
+              />
+            )}
+            <h1 className="serif-title" style={{ fontSize: '2.3rem', marginBottom: 18, color: 'var(--color-ice)' }}>
+              {title || 'Untitled Entry'}
+            </h1>
+            <div className="prose prose--dark">
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  img: ({ src, alt }) => (
+                    <AuthenticatedImage src={src} alt={alt || ''} />
+                  ),
+                }}
+              >
+                {content || '*Nothing written yet.*'}
+              </ReactMarkdown>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Right Metadata & Publishing Panel */}
+      <aside className="editor-sidebar paper-surface">
+        <div className="editor-sidebar__section">
+          <span className="field__label">Visibility</span>
+          <div className="visibility-options">
+            <button
+              type="button"
+              className={`visibility-card${visibility === 'public' ? ' visibility-card--active' : ''}`}
+              onClick={() => {
+                markDirty();
+                setVisibility('public');
+              }}
+            >
+              <Globe size={16} />
+              <div>
+                <strong>Public</strong>
+                <span>Readable by everyone</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className={`visibility-card${visibility === 'private' ? ' visibility-card--active' : ''}`}
+              onClick={() => {
+                markDirty();
+                setVisibility('private');
+              }}
+            >
+              <Lock size={16} />
+              <div>
+                <strong>Private</strong>
+                <span>Only title &amp; photo on Archive</span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <div className="editor-sidebar__section">
+          <label className="field">
+            <span className="field__label">Story Date</span>
+            <input
+              type="date"
+              className="input"
+              value={storyDate}
+              onChange={(e) => {
+                markDirty();
+                setStoryDate(e.target.value);
+              }}
+            />
+          </label>
+        </div>
+
+        <div className="editor-sidebar__section">
+          <label className="field">
+            <span className="field__label">Chapter</span>
+            <select
+              className="select"
+              value={chapterId ?? ''}
+              onChange={(e) => {
+                markDirty();
+                setChapterId(e.target.value || null);
+              }}
+            >
+              <option value="">No chapter</option>
+              {chapters.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {ch.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="editor-sidebar__section">
+          <label className="field">
+            <span className="field__label">Mood</span>
+            <select
+              className="select"
+              value={mood ?? ''}
+              onChange={(e) => {
+                markDirty();
+                setMood((e.target.value as MoodKey) || null);
+              }}
+            >
+              <option value="">Select mood</option>
+              {MOOD_OPTIONS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="editor-sidebar__section">
+          <span className="field__label">Tags</span>
+          <div className="tag-input-row">
+            <input
+              type="text"
+              className="input"
+              placeholder="Add tag & press Enter"
+              value={tagInput}
+              onChange={(e) => setTagInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ',') {
+                  e.preventDefault();
+                  addTag(tagInput);
+                }
+              }}
+            />
+          </div>
+
+          {tags.length > 0 && (
+            <div className="tag-chip-list">
+              {tags.map((tag) => (
+                <span key={tag} className="tag-chip">
+                  #{tag}
+                  <button type="button" onClick={() => removeTag(tag)} aria-label={`Remove ${tag}`}>
+                    <X size={12} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {existingTags.length > 0 && (
+            <div className="tag-suggestions">
+              {existingTags
+                .filter((t) => !tags.includes(t.name))
+                .slice(0, 8)
+                .map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="tag-suggestion-btn"
+                    onClick={() => addTag(t.name)}
+                  >
+                    +{t.name}
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+
+        <div className="editor-sidebar__section">
+          <span className="field__label">Cover Image (max 5 MB)</span>
+          {pendingCoverPreview ? (
+            <div className="cover-preview-box">
+              <img src={pendingCoverPreview} alt="Pending cover preview" />
+              <span className="editor-pending-meta">
+                Ready to upload ({((pendingCoverFile?.size ?? 0) / 1024 / 1024).toFixed(2)} MB ·
+                compressed to ≤1200px)
+              </span>
+              <div className="cover-preview-box__actions">
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={() => void handleConfirmCoverUpload()}
+                  disabled={uploadingCover}
+                >
+                  {uploadingCover ? <Loader2 size={14} className="spin" /> : 'Confirm Upload'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--light btn--sm"
+                  onClick={handleCancelPendingCover}
+                  disabled={uploadingCover}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : coverImage ? (
+            <div className="cover-preview-box">
+              <AuthenticatedImage asset={coverImage} alt="Cover preview" />
+              <div className="cover-preview-box__actions">
+                <label className="btn btn--light btn--sm">
+                  Replace
+                  <input
+                    type="file"
+                    accept="image/*"
+                    hidden
+                    onChange={handleCoverSelect}
+                    disabled={uploadingCover}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn--light btn--sm"
+                  onClick={() => void handleRemoveCover()}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label className="cover-dropzone">
+              <ImagePlus size={18} />
+              <span>Choose cover photo (preview before upload)</span>
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={handleCoverSelect}
+                disabled={uploadingCover}
+              />
+            </label>
+          )}
+        </div>
+
+        <div className="editor-sidebar__actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            style={{ width: '100%' }}
+            disabled={submitting || !isFirebaseConfigured}
+            onClick={() => void handleExplicitSave('published')}
+          >
+            <Send size={15} />
+            {status === 'published' ? 'Update Published Entry' : 'Publish Entry'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn--light"
+            style={{ width: '100%' }}
+            disabled={submitting || !isFirebaseConfigured}
+            onClick={() => void handleExplicitSave('draft')}
+          >
+            Save as Draft
+          </button>
+
+          {entryId && (
+            <button
+              type="button"
+              className="btn btn--light editor-trash-btn"
+              style={{ width: '100%' }}
+              disabled={submitting}
+              onClick={() => void handleMoveToTrash()}
+            >
+              <Trash2 size={14} /> Move to Trash
+            </button>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

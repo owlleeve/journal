@@ -177,8 +177,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return true;
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Invalid email or password.';
-      setAuthError(message);
+      const code = err && typeof err === 'object' && 'code' in err ? err.code : '';
+      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+        setAuthError('Check your email and journal password. To set a new password, sign in with Google and open Settings → Email login.');
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Unable to sign in with email.');
+      }
       return false;
     }
   }, []);

@@ -19,7 +19,7 @@ export function ProtectedOwnerRoute({ children }: { children: ReactNode }) {
   }
 
   if (!isOwner) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
 
   return <>{children}</>;

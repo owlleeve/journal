@@ -5,6 +5,7 @@ import {
   Download,
   FileArchive,
   ImagePlus,
+  KeyRound,
   Loader2,
   Palette,
   Plus,
@@ -13,6 +14,8 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import { EmailLoginSettings } from '@/components/EmailLoginSettings';
+import { useSearchParams } from 'react-router-dom';
 import { Layout } from '@/components/Layout';
 import { useAuth } from '@/context/AuthContext';
 import { useChapters, useSiteSettings, useTags } from '@/hooks/useSiteSettings';
@@ -35,7 +38,7 @@ import { DEFAULT_SITE_SETTINGS, type JournalEntry, type SiteSettings } from '@/t
 import { exportEntriesAsMarkdownZip, exportJournalAsJson } from '@/utils/export';
 import { formatStoryDate } from '@/utils/text';
 
-type SettingsTab = 'profile' | 'chapters' | 'tags' | 'trash' | 'appearance' | 'export';
+type SettingsTab = 'profile' | 'email' | 'chapters' | 'tags' | 'trash' | 'appearance' | 'export';
 
 export function SettingsPage() {
   const { user } = useAuth();
@@ -50,7 +53,12 @@ export function SettingsPage() {
     queryFn: listTrashedEntries,
   });
 
-  const [tab, setTab] = useState<SettingsTab>('profile');
+  const [params, setParams] = useSearchParams();
+  const selected = params.get('tab');
+  const tab = ['email', 'chapters', 'tags', 'trash', 'appearance', 'export'].includes(selected ?? '')
+    ? selected : 'profile';
+  const setTab = (value: SettingsTab) =>
+    setParams(value === 'profile' ? {} : { tab: value }, { replace: true });
   const [form, setForm] = useState<SiteSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [uploadingLanding, setUploadingLanding] = useState(false);
@@ -299,6 +307,13 @@ export function SettingsPage() {
             </button>
             <button
               type="button"
+              className={`settings-nav__item${tab === 'email' ? ' settings-nav__item--active' : ''}`}
+              onClick={() => setTab('email')}
+            >
+              <KeyRound size={16} /> Email login
+            </button>
+            <button
+              type="button"
               className={`settings-nav__item${tab === 'chapters' ? ' settings-nav__item--active' : ''}`}
               onClick={() => setTab('chapters')}
             >
@@ -338,6 +353,7 @@ export function SettingsPage() {
           </nav>
 
           <section className="settings-body">
+            {tab === 'email' && <EmailLoginSettings />}
             {tab === 'profile' && (
               <form onSubmit={(e) => void handleSaveProfile(e)} className="settings-stack">
                 <div className="settings-profile-row">

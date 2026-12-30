@@ -219,6 +219,10 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       id?: string;
     }) => {
       if (!isFirebaseConfigured) return null;
+      if (debounceTimerRef.current) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
       const effectiveStatus = overrides?.status ?? status;
       const effectiveVisibility = overrides?.visibility ?? visibility;
       let effectiveCover =
@@ -255,7 +259,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
         setEntryId(saved.id);
         setStatus(saved.status);
         setVisibility(saved.visibility);
-        lastSyncedSnapshotRef.current = JSON.stringify({
+        const syncedPayload = {
           title,
           excerpt,
           content,
@@ -267,7 +271,20 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
           storyDate,
           status: saved.status,
           visibility: saved.visibility,
-        });
+        };
+        lastSyncedSnapshotRef.current = JSON.stringify(syncedPayload);
+        try {
+          localStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              entryId: saved.id,
+              ...syncedPayload,
+              savedAt: new Date().toISOString(),
+            })
+          );
+        } catch {
+          // Ignore quota errors
+        }
         setAutosaveState('saved');
         setLastSavedTime(
           new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -298,6 +315,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       storyDate,
       status,
       visibility,
+      storageKey,
       queryClient,
     ]
   );
@@ -624,6 +642,10 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
     setUploadingCover(true);
     setErrorMsg(null);
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     let newlyUploaded: MediaAsset | null = null;
     try {
       const targetId = entryId || createNewEntryId();
@@ -644,7 +666,6 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
         throw new Error('Could not save new cover image to Firestore. Previous cover was kept.');
       }
 
-      markDirty();
       setCoverImage(newlyUploaded);
       handleCancelPendingCover();
 
@@ -665,6 +686,10 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       return;
     }
 
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     setUploadingCover(true);
     setErrorMsg(null);
     try {
@@ -674,7 +699,6 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
           throw new Error('Failed to remove cover reference in Firestore.');
         }
       }
-      markDirty();
       setCoverImage(null);
       void deleteMediaAsset(oldPublicId).catch(() => {});
     } catch (err) {
@@ -774,11 +798,49 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       setErrorMsg('Write a title or some content before saving.');
       return;
     }
-    if (debounceTimerRef.current) window.clearTimeout(debounceTimerRef.current);
+    if (debounceTimerRef.current) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     setSubmitting(true);
-    const saved = await persistToFirestore({ status: targetStatus });
+
+    let coverOverride: MediaAsset | null | undefined;
+    let previousPublicId: string | undefined;
+    let targetIdForSave = entryId ?? undefined;
+
+    if (pendingCoverFile && isFirebaseConfigured) {
+      try {
+        const targetId = entryId || createNewEntryId();
+        targetIdForSave = targetId;
+        previousPublicId = coverImage?.publicId;
+        const uploaded = await uploadEntryCover(targetId, pendingCoverFile, visibility);
+        coverOverride = {
+          ...uploaded,
+          focalX: pendingCoverFrame.focalX,
+          focalY: pendingCoverFrame.focalY,
+          zoom: pendingCoverFrame.zoom,
+        };
+      } catch (err) {
+        setSubmitting(false);
+        setErrorMsg(err instanceof Error ? err.message : 'Cover upload failed.');
+        return;
+      }
+    }
+
+    const saved = await persistToFirestore({
+      id: targetIdForSave,
+      status: targetStatus,
+      ...(coverOverride !== undefined ? { coverImage: coverOverride } : {}),
+    });
     setSubmitting(false);
     if (saved) {
+      if (coverOverride) {
+        setCoverImage(coverOverride);
+        handleCancelPendingCover();
+        if (previousPublicId && previousPublicId !== coverOverride.publicId) {
+          void deleteMediaAsset(previousPublicId).catch(() => {});
+        }
+      }
       try {
         localStorage.removeItem(storageKey);
       } catch {
@@ -789,6 +851,8 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       } else if (mode === 'create') {
         navigate(`/edit/${saved.id}`, { replace: true });
       }
+    } else if (coverOverride) {
+      void deleteMediaAsset(coverOverride.publicId).catch(() => {});
     }
   };
 

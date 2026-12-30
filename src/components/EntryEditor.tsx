@@ -118,8 +118,12 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
   const [title, setTitle] = useState(initialEntry?.title ?? initialLocal?.title ?? '');
   const [excerpt, setExcerpt] = useState(initialEntry?.excerpt ?? initialLocal?.excerpt ?? '');
   const [content, setContent] = useState(initialEntry?.content ?? initialLocal?.content ?? '');
+  // In edit mode, Firestore is always the sole source of truth for coverImage
+  // so stale localStorage drafts can never overwrite it with a deleted Cloudinary URL.
   const [coverImage, setCoverImage] = useState<MediaAsset | null>(
-    initialEntry?.coverImage ?? initialLocal?.coverImage ?? null
+    mode === 'edit'
+      ? (initialEntry?.coverImage ?? null)
+      : (initialEntry?.coverImage ?? initialLocal?.coverImage ?? null)
   );
   const [attachments, setAttachments] = useState<EntryAttachment[]>(
     initialEntry?.attachments ?? initialLocal?.attachments ?? []
@@ -660,16 +664,16 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
       // Persist the new cover reference to Firestore BEFORE deleting the old asset
       const saved = await persistToFirestore({ id: targetId, coverImage: newlyUploaded });
-      if (!saved) {
+      if (!saved || saved.coverImage?.publicId !== newlyUploaded.publicId) {
         // Roll back orphan upload so old cover remains intact
         await deleteMediaAsset(newlyUploaded.publicId).catch(() => {});
         throw new Error('Could not save new cover image to Firestore. Previous cover was kept.');
       }
 
-      setCoverImage(newlyUploaded);
+      setCoverImage(saved.coverImage);
       handleCancelPendingCover();
 
-      if (previousPublicId && previousPublicId !== newlyUploaded.publicId) {
+      if (previousPublicId && previousPublicId !== saved.coverImage.publicId) {
         void deleteMediaAsset(previousPublicId).catch(() => {});
       }
     } catch (err) {
@@ -835,10 +839,13 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     setSubmitting(false);
     if (saved) {
       if (coverOverride) {
-        setCoverImage(coverOverride);
-        handleCancelPendingCover();
-        if (previousPublicId && previousPublicId !== coverOverride.publicId) {
-          void deleteMediaAsset(previousPublicId).catch(() => {});
+        const persistedCover = saved.coverImage;
+        if (persistedCover?.publicId === coverOverride.publicId) {
+          setCoverImage(persistedCover);
+          handleCancelPendingCover();
+          if (previousPublicId && previousPublicId !== persistedCover.publicId) {
+            void deleteMediaAsset(previousPublicId).catch(() => {});
+          }
         }
       }
       try {

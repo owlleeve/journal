@@ -436,8 +436,9 @@ function StoryRow({ item, isOwner, showMood }: {
         {mood && <small>{mood}</small>}
       </div>
       {!locked && (item.coverAsset || item.coverUrl) && (
-        <AuthenticatedImage asset={item.coverAsset} src={item.coverUrl ?? undefined}
-          className="row-image" alt="" />
+        <span className="row-image">
+          <AuthenticatedImage asset={item.coverAsset} src={item.coverUrl ?? undefined} alt="" />
+        </span>
       )}
       {isOwner && <Link to={'/edit/' + item.id} className="row-edit" aria-label={'Edit ' + item.title}><PenLine size={17}/></Link>}
       {!locked && <ArrowRight className="row-arrow" aria-hidden="true" />}

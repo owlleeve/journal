@@ -120,8 +120,8 @@
 }
 .latest { display: flex; align-items: center; margin: auto; padding: 22px 24px 34px; max-width: var(--container-max); gap: 3%; }
 .latest > div { flex: 1; min-width: 0; }
-.latest-photo-wrap { width: 29%; height: clamp(110px, 12vw, 185px); overflow: hidden; flex-shrink: 0; }
-.latest-photo { width: 100%; height: 100%; display: block; object-fit: cover; transition: transform .35s; }
+.latest-photo-wrap { display: block; width: 29%; height: clamp(110px, 12vw, 185px); overflow: hidden; flex-shrink: 0; transition: transform .35s; }
+.latest-photo { width: 100%; height: 100%; display: block; object-fit: cover; }
 .latest-photo[src$="records.webp"] { object-fit: contain; }
 .latest:hover .latest-photo-wrap { transform: rotate(-3deg); }
 .eyebrow { text-transform: uppercase; font: 500 clamp(.72rem, 1.2vw, 1rem)/1.5 var(--font-mono); letter-spacing: .08em; border-bottom: 1px solid; padding-bottom: .45em; }

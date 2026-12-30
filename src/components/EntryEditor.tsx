@@ -1429,7 +1429,12 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                 <button
                   type="button"
                   className={`btn btn--light btn--sm${adjustingCover ? ' cover-adjust-btn--active' : ''}`}
-                  onClick={() => setAdjustingCover((prev) => !prev)}
+                  onClick={() => {
+                    if (adjustingCover && entryId && isFirebaseConfigured) {
+                      void persistToFirestore({ coverImage });
+                    }
+                    setAdjustingCover((prev) => !prev);
+                  }}
                 >
                   <SlidersHorizontal size={13} />
                   {adjustingCover ? 'Done' : 'Adjust'}

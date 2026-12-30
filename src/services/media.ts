@@ -221,6 +221,52 @@ export async function uploadEntryCover(
   return uploadSignedToCloudinary(file, scope, entryId);
 }
 
+/**
+ * Re-uploads an authenticated Private cover as a Public cover while preserving
+ * alt text and focal/zoom framing, then cleans up the old private asset.
+ */
+export async function promotePrivateCoverToPublic(
+  entryId: string,
+  asset: MediaAsset
+): Promise<MediaAsset> {
+  const requestMedia = async (forceRefresh: boolean) => {
+    const idToken = await getOwnerIdToken(forceRefresh);
+    return fetch(buildPrivateMediaProxyPath(asset.publicId), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      cache: 'no-store',
+    });
+  };
+
+  let res = await requestMedia(false);
+  if (res.status === 401) {
+    res = await requestMedia(true);
+  }
+  if (!res.ok) {
+    throw new Error(`Unable to read private cover for public conversion (${res.status}).`);
+  }
+
+  const blob = await res.blob();
+  const mime = blob.type || 'image/webp';
+  const ext = mime.includes('jpeg') || mime.includes('jpg') ? 'jpg' : mime.includes('png') ? 'png' : 'webp';
+  const filename = asset.alt || `cover.${ext}`;
+  const file = new File([blob], filename, { type: mime });
+
+  const promoted = await uploadEntryCover(entryId, file, 'public');
+  const withFraming: MediaAsset = {
+    ...promoted,
+    alt: asset.alt ?? promoted.alt,
+    ...(typeof asset.focalX === 'number' ? { focalX: asset.focalX } : {}),
+    ...(typeof asset.focalY === 'number' ? { focalY: asset.focalY } : {}),
+    ...(typeof asset.zoom === 'number' ? { zoom: asset.zoom } : {}),
+  };
+
+  void deleteMediaAsset(asset.publicId).catch(() => {});
+  return withFraming;
+}
+
 export async function uploadEntryInlineImage(
   entryId: string,
   visibility: EntryVisibility,

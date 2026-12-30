@@ -44,6 +44,8 @@ import { isFirebaseConfigured } from '@/lib/firebase';
 import { createNewEntryId, moveEntryToTrash, saveEntry } from '@/services/entries';
 import {
   deleteMediaAsset,
+  isAuthenticatedMedia,
+  promotePrivateCoverToPublic,
   uploadEntryCover,
   uploadEntryInlineImage,
   validateImageFile,
@@ -219,13 +221,21 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       if (!isFirebaseConfigured) return null;
       const effectiveStatus = overrides?.status ?? status;
       const effectiveVisibility = overrides?.visibility ?? visibility;
-      const effectiveCover =
+      let effectiveCover =
         overrides && 'coverImage' in overrides ? (overrides.coverImage ?? null) : coverImage;
       const effectiveId = overrides?.id ?? entryId ?? undefined;
 
       setAutosaveState('syncing');
       setErrorMsg(null);
       try {
+        // If entry is Public but cover was originally uploaded while Private,
+        // automatically promote the cover to Public so Guests/mobile can load it.
+        if (effectiveVisibility === 'public' && effectiveCover && isAuthenticatedMedia(effectiveCover)) {
+          const targetId = effectiveId || createNewEntryId();
+          effectiveCover = await promotePrivateCoverToPublic(targetId, effectiveCover);
+          setCoverImage(effectiveCover);
+        }
+
         const saved = await saveEntry({
           id: effectiveId,
           title,
@@ -1422,6 +1432,13 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                   >
                     <RotateCcw size={12} /> Reset frame
                   </button>
+                </div>
+              )}
+
+              {visibility === 'public' && isAuthenticatedMedia(coverImage) && (
+                <div className="editor-error" style={{ marginBottom: 0, fontSize: '0.76rem' }}>
+                  Cover ini masih berstatus Private (tidak muncul di HP/Guest). Klik{' '}
+                  <strong>Update / Publish</strong> untuk otomatis menjadikannya Public.
                 </div>
               )}
 

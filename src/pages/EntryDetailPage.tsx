@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useSiteSettings } from '@/hooks/useSiteSettings';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { getEntryBySlug } from '@/services/entries';
+import { isAuthenticatedMedia } from '@/services/media';
 import { DEFAULT_SITE_SETTINGS } from '@/types/journal';
 import { formatLongDate, getMoodMeta } from '@/utils/text';
 
@@ -128,7 +129,7 @@ export function EntryDetailPage() {
               </div>
             </header>
 
-            {entry.coverImage && (
+            {entry.coverImage && (!isAuthenticatedMedia(entry.coverImage) || isOwner) && (
               <figure className="entry-cover">
                 <AuthenticatedImage
                   asset={entry.coverImage}

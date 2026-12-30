@@ -710,7 +710,6 @@
 .editor-preview__cover-wrap {
   width: 100%;
   aspect-ratio: 16 / 10;
-  max-height: 380px;
   overflow: hidden;
   border-radius: 6px;
   margin-bottom: 24px;

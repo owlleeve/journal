@@ -611,6 +611,8 @@ button {
 
 .prose p {
   margin: 0 0 1.35em;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .prose blockquote {
@@ -671,11 +673,13 @@ button {
   margin: 0.45em 0;
 }
 
-.prose-align--left {
+.prose-align--left,
+.prose-align--left p {
   text-align: left;
 }
 
-.prose-align--center {
+.prose-align--center,
+.prose-align--center p {
   text-align: center;
 }
 
@@ -683,7 +687,8 @@ button {
   margin-inline: auto;
 }
 
-.prose-align--right {
+.prose-align--right,
+.prose-align--right p {
   text-align: right;
 }
 
@@ -691,7 +696,8 @@ button {
   margin-left: auto;
 }
 
-.prose-align--justify {
+.prose-align--justify,
+.prose-align--justify p {
   text-align: justify;
   text-justify: inter-word;
 }

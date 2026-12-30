@@ -80,7 +80,6 @@
   margin: 0 0 36px;
   width: 100%;
   aspect-ratio: 16 / 10;
-  max-height: 460px;
   overflow: hidden;
   border-radius: 10px;
   background: var(--color-cream-subtle);
@@ -525,7 +524,6 @@
 }
 @media (max-width: 640px) {
   .entry-topbar { gap: 10px; margin-bottom: 18px; }
-  .entry-cover { max-height: 280px; }
   .entry-submeta { gap: 8px; font-size: .74rem; }
   .private-gate__panel, .login-panel { padding: 26px 18px; }
 }

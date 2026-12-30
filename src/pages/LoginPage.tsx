@@ -9,7 +9,7 @@ export function LoginPage() {
   const { isOwner, isLoading, authError, clearAuthError, signInWithGoogle, signInWithEmail } =
     useAuth();
   const location = useLocation();
-  const redirectTo = (location.state as { from?: string } | null)?.from || '/archive';
+  const redirectTo = (location.state as { from?: string } | null)?.from || '/write';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

@@ -8,8 +8,10 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  browserLocalPersistence,
   getRedirectResult,
   onAuthStateChanged,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -37,18 +39,18 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const denied = 'This account does not have owner access to this journal. Try the other account.';
 
-function formatGoogleAuthError(err: unknown): string {
+function formatAuthError(err: unknown, fallbackMessage: string): string {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code ?? '')
       : '';
-  const rawMessage = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+  const rawMessage = err instanceof Error ? err.message : fallbackMessage;
 
   switch (code) {
     case 'auth/unauthorized-domain':
-      return `[${code}] Domain "${window.location.hostname}" is not listed in Firebase Authorized Domains. Open http://localhost:3000 or add "${window.location.hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+      return `[${code}] Domain "${window.location.hostname}" is not listed in Firebase Authorized Domains. Add "${window.location.hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`;
     case 'auth/operation-not-allowed':
-      return `[${code}] Google Sign-In provider is disabled in Firebase Console. Enable it in Authentication → Sign-in method → Google.`;
+      return `[${code}] This sign-in provider is disabled in Firebase Console. Enable it in Authentication → Sign-in method.`;
     case 'auth/popup-closed-by-user':
       return `[${code}] Google sign-in popup was closed before completing login.`;
     case 'auth/cancelled-popup-request':
@@ -57,6 +59,14 @@ function formatGoogleAuthError(err: unknown): string {
       return `[${code}] Browser blocked the Google sign-in popup. Allow popups or retry via redirect.`;
     case 'auth/account-exists-with-different-credential':
       return `[${code}] An account already exists with this email using a different sign-in method.`;
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Check your email and journal password. Use the password for this specific account.';
+    case 'auth/invalid-email':
+      return `[${code}] Please enter a valid email address.`;
+    case 'auth/too-many-requests':
+      return `[${code}] Too many failed login attempts. Please wait a moment and try again.`;
     case 'auth/network-request-failed':
       return `[${code}] Network error while contacting Firebase Authentication.`;
     default:
@@ -76,17 +86,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const authInstance = auth;
+    let mounted = true;
+    let redirectSettled = false;
+    let authStateSettled = false;
 
-    // The observer handles restored sessions, redirects and interactive sign-ins.
-    void getRedirectResult(authInstance).catch(err => setAuthError(formatGoogleAuthError(err)));
-    let active = true;
+    const finishLoadingIfReady = () => {
+      if (mounted && redirectSettled && authStateSettled) {
+        setIsLoading(false);
+      }
+    };
+
+    void setPersistence(authInstance, browserLocalPersistence).catch(() => {
+      // Ignore persistence errors in restricted mobile/private browsing modes
+    });
+
+    // Wait for both redirect return and initial auth observer before clearing loading state.
+    void getRedirectResult(authInstance)
+      .catch((err) => {
+        if (mounted) {
+          setAuthError(formatAuthError(err, 'Unable to sign in with Google.'));
+        }
+      })
+      .finally(() => {
+        redirectSettled = true;
+        finishLoadingIfReady();
+      });
+
     const unsubscribe = onAuthStateChanged(authInstance, async (firebaseUser) => {
+      if (!mounted) return;
       setUser(null);
       if (firebaseUser) {
         setIsLoading(true);
         const allowed = await isOwnerUid(firebaseUser.uid, authInstance.app.options.projectId)
           .catch(() => false);
-        if (!active || authInstance.currentUser !== firebaseUser) return;
+        if (!mounted || authInstance.currentUser !== firebaseUser) return;
         if (allowed) {
           setUser(firebaseUser);
           setAuthError(null);
@@ -95,11 +128,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await firebaseSignOut(authInstance);
         }
       }
-      setIsLoading(false);
+      authStateSettled = true;
+      finishLoadingIfReady();
     });
 
     return () => {
-      active = false;
+      mounted = false;
       unsubscribe();
     };
   }, []);
@@ -128,12 +162,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await signInWithRedirect(authInstance, googleProvider);
           return false;
         } catch (redirectErr) {
-          setAuthError(formatGoogleAuthError(redirectErr));
+          setAuthError(formatAuthError(redirectErr, 'Unable to sign in with Google.'));
           return false;
         }
       }
 
-      setAuthError(formatGoogleAuthError(err));
+      setAuthError(formatAuthError(err, 'Unable to sign in with Google.'));
       return false;
     }
   }, []);
@@ -145,12 +179,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signInWithEmailAndPassword(authInstance, email.trim(), password);
       return true;
     } catch (err) {
-      const code = err && typeof err === 'object' && 'code' in err ? err.code : '';
-      if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-        setAuthError('Check your email and journal password. Use the password for this specific account.');
-      } else {
-        setAuthError(err instanceof Error ? err.message : 'Unable to sign in with email.');
-      }
+      setAuthError(formatAuthError(err, 'Unable to sign in with email.'));
       return false;
     }
   }, []);

@@ -8,6 +8,7 @@ import {
   Check,
   Cloud,
   CloudOff,
+  Columns2,
   Eye,
   Globe,
   Heading2,
@@ -124,7 +125,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
   );
 
   const [focused, setFocused] = useState(false);
-  const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write');
+  const [activeTab, setActiveTab] = useState<'write' | 'split' | 'preview'>('write');
   const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -148,7 +149,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
   // Auto-grow writing area height flexibly as content grows
   useEffect(() => {
     const el = textareaRef.current;
-    if (!el || activeTab !== 'write') return;
+    if (!el || activeTab === 'preview') return;
     el.style.height = 'auto';
     const minH = window.innerWidth <= 640 ? 280 : 400;
     el.style.height = `${Math.max(minH, el.scrollHeight)}px`;
@@ -314,7 +315,11 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
   const insertMarkdown = (before: string, after = '', placeholder = '') => {
     const el = textareaRef.current;
-    if (!el) return;
+    if (!el) {
+      markDirty();
+      setContent((prev) => `${prev}${before}${placeholder}${after}`);
+      return;
+    }
     const start = el.selectionStart;
     const end = el.selectionEnd;
     const selected = content.slice(start, end) || placeholder;
@@ -429,13 +434,58 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       const targetId = entryId || createNewEntryId();
       if (!entryId) setEntryId(targetId);
       const uploaded = await uploadEntryInlineImage(targetId, visibility, file);
+      const safeAlt = uploaded.name.replace(/[\[\]]/g, '').trim() || 'image';
       markDirty();
       setAttachments((prev) => [...prev, uploaded]);
-      insertMarkdown(`\n![${uploaded.name}](${uploaded.secureUrl})\n`);
+      insertMarkdown(`\n![${safeAlt}](${uploaded.secureUrl})\n`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
       setUploadingInline(false);
+    }
+  };
+
+  const inlinePhotos = useMemo(() => {
+    const items: Array<{
+      key: string;
+      alt: string;
+      url: string;
+      attachment?: EntryAttachment;
+    }> = [];
+    const seenUrls = new Set<string>();
+
+    for (const att of attachments) {
+      seenUrls.add(att.secureUrl);
+      items.push({
+        key: att.publicId || att.secureUrl,
+        alt: att.name || 'Photo',
+        url: att.secureUrl,
+        attachment: att,
+      });
+    }
+
+    const mdImgRegex = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+    let match: RegExpExecArray | null;
+    while ((match = mdImgRegex.exec(content)) !== null) {
+      const alt = match[1] || 'Photo';
+      const url = match[2];
+      if (!seenUrls.has(url)) {
+        seenUrls.add(url);
+        items.push({ key: url, alt, url });
+      }
+    }
+
+    return items;
+  }, [attachments, content]);
+
+  const handleRemoveInlinePhoto = async (url: string, attachment?: EntryAttachment) => {
+    const escapedUrl = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mdPattern = new RegExp(`\\n?!\\[[^\\]]*\\]\\(${escapedUrl}\\)\\n?`, 'g');
+    markDirty();
+    setContent((prev) => prev.replace(mdPattern, '\n').replace(/^\n+/, ''));
+    if (attachment) {
+      setAttachments((prev) => prev.filter((a) => a.publicId !== attachment.publicId));
+      void deleteMediaAsset(attachment.publicId).catch(() => {});
     }
   };
 
@@ -514,6 +564,13 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
             </button>
             <button
               type="button"
+              className={`editor-tab${activeTab === 'split' ? ' editor-tab--active' : ''}`}
+              onClick={() => setActiveTab('split')}
+            >
+              <Columns2 size={14} /> Split
+            </button>
+            <button
+              type="button"
               className={`editor-tab${activeTab === 'preview' ? ' editor-tab--active' : ''}`}
               onClick={() => setActiveTab('preview')}
             >
@@ -554,143 +611,204 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
         {errorMsg && <div className="editor-error">{errorMsg}</div>}
 
-        {activeTab === 'write' ? (
-          <div className="editor-fields">
-            <input
-              type="text"
-              className="editor-title-input serif-title"
-              placeholder="Title of your story…"
-              value={title}
-              onChange={(e) => {
-                markDirty();
-                setTitle(e.target.value);
-              }}
-            />
-
-            <input
-              type="text"
-              className="editor-excerpt-input"
-              placeholder="Short excerpt (optional)"
-              value={excerpt}
-              onChange={(e) => {
-                markDirty();
-                setExcerpt(e.target.value);
-              }}
-            />
-
-            <div className="editor-canvas-card">
-              <div className="editor-toolbar" role="toolbar" aria-label="Markdown formatting">
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Bold"
-                  onClick={() => insertMarkdown('**', '**', 'bold text')}
-                >
-                  <Bold size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Italic"
-                  onClick={() => insertMarkdown('*', '*', 'italic text')}
-                >
-                  <Italic size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Heading"
-                  onClick={() => insertMarkdown('\n## ', '', 'Section heading')}
-                >
-                  <Heading2 size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Quote"
-                  onClick={() => insertMarkdown('\n> ', '', 'A quiet thought')}
-                >
-                  <Quote size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Bullet list"
-                  onClick={() => insertMarkdown('\n- ', '', 'List item')}
-                >
-                  <List size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="toolbar-btn"
-                  title="Link"
-                  onClick={() => insertMarkdown('[', '](https://)', 'link text')}
-                >
-                  <Link2 size={15} />
-                </button>
-                <label
-                  className="toolbar-btn"
-                  title={
-                    visibility === 'public'
-                      ? 'Insert inline image (max 5 MB, WebP/JPEG)'
-                      : 'Insert Private inline image (authenticated Owner-only delivery, max 5 MB)'
-                  }
-                >
-                  {uploadingInline ? <Loader2 size={15} className="spin" /> : <ImagePlus size={15} />}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => void handleInlineImageUpload(e)}
-                    disabled={uploadingInline}
-                  />
-                </label>
-              </div>
-
-              {visibility === 'private' && (
-                <p className="editor-privacy-hint">
-                  Only you can read this entry and see its photos.
-                </p>
-              )}
-
-              <textarea
-                ref={textareaRef}
-                className="editor-textarea"
-                placeholder="Begin writing in Markdown…"
-                value={content}
+        <div className={`editor-stage${activeTab === 'split' ? ' editor-stage--split' : ''}`}>
+          {(activeTab === 'write' || activeTab === 'split') && (
+            <div className="editor-fields">
+              <input
+                type="text"
+                className="editor-title-input serif-title"
+                placeholder="Title of your story…"
+                value={title}
                 onChange={(e) => {
                   markDirty();
-                  setContent(e.target.value);
+                  setTitle(e.target.value);
                 }}
               />
-            </div>
-          </div>
-        ) : (
-          <div className="editor-preview">
-            {coverImage && (
-              <AuthenticatedImage
-                asset={coverImage}
-                alt={title || 'Cover preview'}
-                className="editor-preview__cover"
-              />
-            )}
-            <h1 className="serif-title" style={{ fontSize: '2.3rem', marginBottom: 18, color: 'var(--color-ice)' }}>
-              {title || 'Untitled Entry'}
-            </h1>
-            <div className="prose">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  img: ({ src, alt }) => (
-                    <AuthenticatedImage src={src} alt={alt || ''} />
-                  ),
+
+              <input
+                type="text"
+                className="editor-excerpt-input"
+                placeholder="Short excerpt (optional)"
+                value={excerpt}
+                onChange={(e) => {
+                  markDirty();
+                  setExcerpt(e.target.value);
                 }}
-              >
-                {content || '*Nothing written yet.*'}
-              </ReactMarkdown>
+              />
+
+              <div className="editor-canvas-card">
+                <div className="editor-toolbar" role="toolbar" aria-label="Markdown formatting">
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Bold"
+                    onClick={() => insertMarkdown('**', '**', 'bold text')}
+                  >
+                    <Bold size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Italic"
+                    onClick={() => insertMarkdown('*', '*', 'italic text')}
+                  >
+                    <Italic size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Heading"
+                    onClick={() => insertMarkdown('\n## ', '', 'Section heading')}
+                  >
+                    <Heading2 size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Quote"
+                    onClick={() => insertMarkdown('\n> ', '', 'A quiet thought')}
+                  >
+                    <Quote size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Bullet list"
+                    onClick={() => insertMarkdown('\n- ', '', 'List item')}
+                  >
+                    <List size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Link"
+                    onClick={() => insertMarkdown('[', '](https://)', 'link text')}
+                  >
+                    <Link2 size={15} />
+                  </button>
+                  <label
+                    className="toolbar-btn"
+                    title={
+                      visibility === 'public'
+                        ? 'Insert inline image (max 5 MB, WebP/JPEG)'
+                        : 'Insert Private inline image (authenticated Owner-only delivery, max 5 MB)'
+                    }
+                  >
+                    {uploadingInline ? <Loader2 size={15} className="spin" /> : <ImagePlus size={15} />}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      onChange={(e) => void handleInlineImageUpload(e)}
+                      disabled={uploadingInline}
+                    />
+                  </label>
+                </div>
+
+                {visibility === 'private' && (
+                  <p className="editor-privacy-hint">
+                    Only you can read this entry and see its photos.
+                  </p>
+                )}
+
+                <textarea
+                  ref={textareaRef}
+                  className="editor-textarea"
+                  placeholder="Begin writing in Markdown…"
+                  value={content}
+                  onChange={(e) => {
+                    markDirty();
+                    setContent(e.target.value);
+                  }}
+                />
+
+                {inlinePhotos.length > 0 && (
+                  <div className="editor-photo-strip" aria-label="Uploaded photos in this entry">
+                    <div className="editor-photo-strip__header">
+                      <span>Photos in this story ({inlinePhotos.length})</span>
+                      {activeTab === 'write' && (
+                        <button
+                          type="button"
+                          className="editor-photo-strip__preview-btn"
+                          onClick={() => setActiveTab('preview')}
+                        >
+                          <Eye size={13} /> View full preview
+                        </button>
+                      )}
+                    </div>
+                    <div className="editor-photo-strip__grid">
+                      {inlinePhotos.map((photo) => {
+                        const inText = content.includes(photo.url);
+                        const safeAlt = photo.alt.replace(/[\[\]]/g, '').trim() || 'image';
+                        return (
+                          <div key={photo.key} className="editor-photo-card">
+                            <div className="editor-photo-card__thumb">
+                              <AuthenticatedImage
+                                asset={photo.attachment}
+                                src={photo.attachment ? undefined : photo.url}
+                                alt={photo.alt}
+                              />
+                            </div>
+                            <div className="editor-photo-card__meta">
+                              <span className="editor-photo-card__name" title={photo.alt}>
+                                {photo.alt}
+                              </span>
+                              <div className="editor-photo-card__actions">
+                                {!inText && (
+                                  <button
+                                    type="button"
+                                    className="editor-photo-card__btn"
+                                    onClick={() => insertMarkdown(`\n![${safeAlt}](${photo.url})\n`)}
+                                  >
+                                    Insert
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="editor-photo-card__btn editor-photo-card__btn--danger"
+                                  onClick={() => void handleRemoveInlinePhoto(photo.url, photo.attachment)}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+
+          {(activeTab === 'preview' || activeTab === 'split') && (
+            <div className="editor-preview">
+              {coverImage && (
+                <AuthenticatedImage
+                  asset={coverImage}
+                  alt={title || 'Cover preview'}
+                  className="editor-preview__cover"
+                />
+              )}
+              <h1 className="serif-title" style={{ fontSize: '2.3rem', marginBottom: 18, color: 'var(--color-ice)' }}>
+                {title || 'Untitled Entry'}
+              </h1>
+              <div className="prose">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  components={{
+                    img: ({ src, alt }) => (
+                      <AuthenticatedImage src={src} alt={alt || ''} />
+                    ),
+                  }}
+                >
+                  {content || '*Nothing written yet.*'}
+                </ReactMarkdown>
+              </div>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Right Metadata & Publishing Panel */}

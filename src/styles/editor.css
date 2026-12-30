@@ -567,3 +567,132 @@
   .editor-autosave { font-size: .76rem; }
   .editor-fields, .editor-preview { padding-inline: 16px; }
 }
+
+/* Split live preview & inline uploaded photos strip */
+.editor-stage--split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.editor-preview .prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.editor-photo-strip {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed rgba(48, 32, 16, 0.25);
+}
+
+.editor-photo-strip__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5e574e;
+}
+
+.editor-photo-strip__preview-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(48, 32, 16, 0.22);
+  background: #fff8dc;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editor-photo-strip__preview-btn:hover {
+  background: #fff0b2;
+}
+
+.editor-photo-strip__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.editor-photo-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(48, 32, 16, 0.18);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fdfbf5;
+}
+
+.editor-photo-card__thumb {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: #f1ede2;
+  overflow: hidden;
+}
+
+.editor-photo-card__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.editor-photo-card__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.editor-photo-card__name {
+  font-size: 0.75rem;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editor-photo-card__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.editor-photo-card__btn {
+  border: 1px solid rgba(48, 32, 16, 0.2);
+  background: #ffffff;
+  color: var(--ink);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.editor-photo-card__btn:hover {
+  background: #fff2ac;
+}
+
+.editor-photo-card__btn--danger {
+  color: var(--color-danger);
+  border-color: rgba(217, 72, 87, 0.35);
+}
+
+.editor-photo-card__btn--danger:hover {
+  background: rgba(217, 72, 87, 0.1);
+}
+
+@media (max-width: 1120px) {
+  .editor-stage--split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

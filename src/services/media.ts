@@ -61,14 +61,21 @@ export function isAuthenticatedMedia(asset: MediaAsset | null | undefined): bool
  * the logged-in Owner's Firebase ID token and returns an in-memory object URL.
  */
 export async function fetchPrivateMediaBlobUrl(publicId: string): Promise<string> {
-  const idToken = await getOwnerIdToken();
-  const res = await fetch(buildPrivateMediaProxyPath(publicId), {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-    cache: 'no-store',
-  });
+  const requestMedia = async (forceRefresh: boolean) => {
+    const idToken = await getOwnerIdToken(forceRefresh);
+    return fetch(buildPrivateMediaProxyPath(publicId), {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      cache: 'no-store',
+    });
+  };
+
+  let res = await requestMedia(false);
+  if (res.status === 401) {
+    res = await requestMedia(true);
+  }
 
   if (!res.ok) {
     throw new Error(`Unable to load private media (${res.status}).`);

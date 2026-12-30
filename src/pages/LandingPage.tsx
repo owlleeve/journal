@@ -79,12 +79,14 @@ export function LandingPage() {
           </div>
         </section>
         <Link className="latest" to={latest ? '/entry/' + latest.slug : '/archive'}>
-          <img
-            className="latest-photo"
-            src={latest?.coverImage?.secureUrl || '/assets/records.webp'}
-            style={getCoverImageStyle(latest?.coverImage)}
-            alt=""
-          />
+          <span className="latest-photo-wrap">
+            <img
+              className="latest-photo"
+              src={latest?.coverImage?.secureUrl || '/assets/records.webp'}
+              style={getCoverImageStyle(latest?.coverImage)}
+              alt=""
+            />
+          </span>
           <div>
             <div className="eyebrow">{latest ? 'Latest entry' : 'The collection'} {latest && <time>{formatStoryDate(latest.storyDate)}</time>}</div>
             <h2>{latest?.title || 'Explore the archive'} <ArrowUpRight aria-hidden="true"/></h2>

@@ -50,11 +50,11 @@ export function requireAuth(): Auth {
   return auth;
 }
 
-export async function getOwnerIdToken(): Promise<string> {
+export async function getOwnerIdToken(forceRefresh = false): Promise<string> {
   const authInstance = requireAuth();
   const currentUser = authInstance.currentUser;
   if (!currentUser) {
     throw new Error('Owner must be signed in to perform this action.');
   }
-  return currentUser.getIdToken();
+  return currentUser.getIdToken(forceRefresh);
 }

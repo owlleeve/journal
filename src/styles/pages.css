@@ -78,6 +78,8 @@
 
 .entry-cover {
   margin: 0 0 36px;
+  width: 100%;
+  aspect-ratio: 16 / 10;
   max-height: 460px;
   overflow: hidden;
   border-radius: 10px;
@@ -85,9 +87,9 @@
 }
 
 .entry-cover img {
+  display: block;
   width: 100%;
   height: 100%;
-  max-height: 460px;
   object-fit: cover;
 }
 
@@ -436,13 +438,32 @@
   .archive-controls { padding: 6px; gap: 6px; }
   .archive-select-row { width: 100%; gap: 4px; }
   .archive-select { flex: 1 1 24%; min-width: 0; max-width: none; font-size: .82rem; }
-  .story-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; padding: 14px 8px; }
-  .story-row time { grid-area: 1 / 1; width: auto; font-size: .75rem; }
-  .row-title { grid-area: 2 / 1; }
-  .row-edit { grid-area: 2 / 2; }
-  .row-arrow { grid-area: 2 / 3; width: 20px; }
-  .row-notes { grid-area: 3 / 1; width: auto; font-size: .75rem; display: flex; gap: 10px; }
-  .row-notes:empty, .row-image { display: none; }
+  .story-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px 12px; padding: 14px 8px; align-items: center; }
+  .story-row time { grid-area: 1 / 1 / 2 / 3; width: auto; font-size: .75rem; }
+  .row-image {
+    grid-area: 2 / 1 / 4 / 2;
+    position: static;
+    width: 72px;
+    height: 54px;
+    padding: 0;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(39, 34, 20, 0.14);
+    transform: none;
+    opacity: 1;
+    pointer-events: auto;
+    display: block;
+  }
+  .row-title { grid-area: 2 / 2; min-width: 0; }
+  .row-edit { grid-area: 2 / 3; }
+  .row-arrow { grid-area: 2 / 4; width: 20px; }
+  .row-notes { grid-area: 3 / 2; width: auto; font-size: .75rem; display: flex; gap: 10px; }
+  .row-notes:empty { display: none; }
+  .story-row:not(:has(.row-image)) { grid-template-columns: 1fr auto auto; }
+  .story-row:not(:has(.row-image)) time { grid-area: 1 / 1; }
+  .story-row:not(:has(.row-image)) .row-title { grid-area: 2 / 1; }
+  .story-row:not(:has(.row-image)) .row-edit { grid-area: 2 / 2; }
+  .story-row:not(:has(.row-image)) .row-arrow { grid-area: 2 / 3; }
+  .story-row:not(:has(.row-image)) .row-notes { grid-area: 3 / 1; }
   .archive-empty-note { margin: 32px 0; }
 }
 @media (max-width: 510px) {
@@ -497,7 +518,7 @@
 }
 @media (max-width: 640px) {
   .entry-topbar { gap: 10px; margin-bottom: 18px; }
-  .entry-cover img { max-height: 340px; }
+  .entry-cover { max-height: 280px; }
   .entry-submeta { gap: 8px; font-size: .74rem; }
   .private-gate__panel, .login-panel { padding: 26px 18px; }
 }

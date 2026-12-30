@@ -41,8 +41,6 @@ interface AuthenticatedImageProps {
  */
 export function AuthenticatedImage({ asset, src, alt, className, style }: AuthenticatedImageProps) {
   const { isOwner } = useAuth();
-  const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
 
   const privatePublicId =
     asset && 'publicId' in asset
@@ -52,6 +50,8 @@ export function AuthenticatedImage({ asset, src, alt, className, style }: Authen
       : extractPrivatePublicIdFromSrc(src);
 
   const publicUrl = !privatePublicId ? (asset?.secureUrl ?? src ?? null) : null;
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => publicUrl);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!privatePublicId) {
@@ -99,5 +99,5 @@ export function AuthenticatedImage({ asset, src, alt, className, style }: Authen
   const frameStyle = getCoverImageStyle(asset);
   const mergedStyle = frameStyle || style ? { ...frameStyle, ...style } : undefined;
 
-  return <img src={resolvedSrc} alt={alt} className={className} style={mergedStyle} />;
+  return <img src={resolvedSrc} alt={alt} className={className} style={mergedStyle} decoding="async" />;
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
@@ -20,11 +20,13 @@ import {
   Lock,
   PenLine,
   Quote,
+  RotateCcw,
   Send,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
-import { AuthenticatedImage } from '@/components/AuthenticatedImage';
+import { AuthenticatedImage, getCoverImageStyle } from '@/components/AuthenticatedImage';
 import { useChapters, useTags } from '@/hooks/useSiteSettings';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { createNewEntryId, moveEntryToTrash, saveEntry } from '@/services/entries';
@@ -132,6 +134,21 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
   const [uploadingCover, setUploadingCover] = useState(false);
   const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
   const [pendingCoverPreview, setPendingCoverPreview] = useState<string | null>(null);
+  const [pendingCoverFrame, setPendingCoverFrame] = useState<{ focalX: number; focalY: number; zoom: number }>({
+    focalX: 50,
+    focalY: 50,
+    zoom: 1,
+  });
+  const [adjustingCover, setAdjustingCover] = useState(false);
+  const coverDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    initFocalX: number;
+    initFocalY: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const [uploadingInline, setUploadingInline] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -346,12 +363,66 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     if (pendingCoverPreview) URL.revokeObjectURL(pendingCoverPreview);
     setPendingCoverFile(file);
     setPendingCoverPreview(URL.createObjectURL(file));
+    setPendingCoverFrame({ focalX: 50, focalY: 50, zoom: 1 });
   };
 
   const handleCancelPendingCover = () => {
     if (pendingCoverPreview) URL.revokeObjectURL(pendingCoverPreview);
     setPendingCoverFile(null);
     setPendingCoverPreview(null);
+    setPendingCoverFrame({ focalX: 50, focalY: 50, zoom: 1 });
+  };
+
+  const updateUploadedCoverFrame = (patch: Partial<{ focalX: number; focalY: number; zoom: number }>) => {
+    setCoverImage((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        focalX: patch.focalX ?? prev.focalX ?? 50,
+        focalY: patch.focalY ?? prev.focalY ?? 50,
+        zoom: patch.zoom ?? prev.zoom ?? 1,
+      };
+    });
+    markDirty();
+  };
+
+  const startCoverDrag = (
+    e: PointerEvent<HTMLDivElement>,
+    current: { focalX: number; focalY: number }
+  ) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    coverDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      initFocalX: current.focalX,
+      initFocalY: current.focalY,
+      width: Math.max(1, rect.width),
+      height: Math.max(1, rect.height),
+    };
+  };
+
+  const moveCoverDrag = (
+    e: PointerEvent<HTMLDivElement>,
+    apply: (next: { focalX: number; focalY: number }) => void
+  ) => {
+    const drag = coverDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dxPct = ((e.clientX - drag.startX) / drag.width) * 100;
+    const dyPct = ((e.clientY - drag.startY) / drag.height) * 100;
+    const focalX = Math.round(Math.min(100, Math.max(0, drag.initFocalX - dxPct)));
+    const focalY = Math.round(Math.min(100, Math.max(0, drag.initFocalY - dyPct)));
+    apply({ focalX, focalY });
+  };
+
+  const endCoverDrag = (e: PointerEvent<HTMLDivElement>) => {
+    if (coverDragRef.current?.pointerId === e.pointerId) {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      coverDragRef.current = null;
+    }
   };
 
   const handleConfirmCoverUpload = async () => {
@@ -367,7 +438,13 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     try {
       const targetId = entryId || createNewEntryId();
       const previousPublicId = coverImage?.publicId;
-      newlyUploaded = await uploadEntryCover(targetId, pendingCoverFile, visibility);
+      const uploaded = await uploadEntryCover(targetId, pendingCoverFile, visibility);
+      newlyUploaded = {
+        ...uploaded,
+        focalX: pendingCoverFrame.focalX,
+        focalY: pendingCoverFrame.focalY,
+        zoom: pendingCoverFrame.zoom,
+      };
 
       // Persist the new cover reference to Firestore BEFORE deleting the old asset
       const saved = await persistToFirestore({ id: targetId, coverImage: newlyUploaded });
@@ -785,11 +862,13 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
           {(activeTab === 'preview' || activeTab === 'split') && (
             <div className="editor-preview">
               {coverImage && (
-                <AuthenticatedImage
-                  asset={coverImage}
-                  alt={title || 'Cover preview'}
-                  className="editor-preview__cover"
-                />
+                <div className="editor-preview__cover-wrap">
+                  <AuthenticatedImage
+                    asset={coverImage}
+                    alt={title || 'Cover preview'}
+                    className="editor-preview__cover"
+                  />
+                </div>
               )}
               <h1 className="serif-title" style={{ fontSize: '2.3rem', marginBottom: 18, color: 'var(--color-ice)' }}>
                 {title || 'Untitled Entry'}
@@ -961,7 +1040,79 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
           <span className="field__label">Cover Image (max 5 MB)</span>
           {pendingCoverPreview ? (
             <div className="cover-preview-box">
-              <img src={pendingCoverPreview} alt="Pending cover preview" />
+              <div
+                className="cover-preview-box__frame cover-preview-box__frame--draggable"
+                onPointerDown={(e) => startCoverDrag(e, pendingCoverFrame)}
+                onPointerMove={(e) =>
+                  moveCoverDrag(e, ({ focalX, focalY }) =>
+                    setPendingCoverFrame((prev) => ({ ...prev, focalX, focalY }))
+                  )
+                }
+                onPointerUp={endCoverDrag}
+                onPointerCancel={endCoverDrag}
+              >
+                <img
+                  src={pendingCoverPreview}
+                  alt="Pending cover preview"
+                  style={getCoverImageStyle(pendingCoverFrame)}
+                  draggable={false}
+                />
+                <span className="cover-preview-box__drag-hint">Drag to reposition</span>
+              </div>
+
+              <div className="cover-adjust-controls">
+                <label className="cover-adjust-row">
+                  <span>Horizontal</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={pendingCoverFrame.focalX}
+                    onChange={(e) =>
+                      setPendingCoverFrame((prev) => ({ ...prev, focalX: Number(e.target.value) }))
+                    }
+                  />
+                  <em>{pendingCoverFrame.focalX}%</em>
+                </label>
+                <label className="cover-adjust-row">
+                  <span>Vertical</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={pendingCoverFrame.focalY}
+                    onChange={(e) =>
+                      setPendingCoverFrame((prev) => ({ ...prev, focalY: Number(e.target.value) }))
+                    }
+                  />
+                  <em>{pendingCoverFrame.focalY}%</em>
+                </label>
+                <label className="cover-adjust-row">
+                  <span>Zoom</span>
+                  <input
+                    type="range"
+                    min={100}
+                    max={200}
+                    step={5}
+                    value={Math.round(pendingCoverFrame.zoom * 100)}
+                    onChange={(e) =>
+                      setPendingCoverFrame((prev) => ({
+                        ...prev,
+                        zoom: Number(e.target.value) / 100,
+                      }))
+                    }
+                  />
+                  <em>{pendingCoverFrame.zoom.toFixed(2)}×</em>
+                </label>
+                <button
+                  type="button"
+                  className="cover-adjust-reset"
+                  onClick={() => setPendingCoverFrame({ focalX: 50, focalY: 50, zoom: 1 })}
+                >
+                  <RotateCcw size={12} /> Reset frame
+                </button>
+              </div>
+
               <span className="editor-pending-meta">
                 Ready to upload ({((pendingCoverFile?.size ?? 0) / 1024 / 1024).toFixed(2)} MB ·
                 compressed to ≤1200px)
@@ -987,8 +1138,92 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
             </div>
           ) : coverImage ? (
             <div className="cover-preview-box">
-              <AuthenticatedImage asset={coverImage} alt="Cover preview" />
+              <div
+                className={`cover-preview-box__frame${adjustingCover ? ' cover-preview-box__frame--draggable' : ''}`}
+                onPointerDown={
+                  adjustingCover
+                    ? (e) =>
+                        startCoverDrag(e, {
+                          focalX: coverImage.focalX ?? 50,
+                          focalY: coverImage.focalY ?? 50,
+                        })
+                    : undefined
+                }
+                onPointerMove={
+                  adjustingCover
+                    ? (e) => moveCoverDrag(e, (next) => updateUploadedCoverFrame(next))
+                    : undefined
+                }
+                onPointerUp={adjustingCover ? endCoverDrag : undefined}
+                onPointerCancel={adjustingCover ? endCoverDrag : undefined}
+              >
+                <AuthenticatedImage asset={coverImage} alt="Cover preview" />
+                {adjustingCover && (
+                  <span className="cover-preview-box__drag-hint">Drag to reposition</span>
+                )}
+              </div>
+
+              {adjustingCover && (
+                <div className="cover-adjust-controls">
+                  <label className="cover-adjust-row">
+                    <span>Horizontal</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={coverImage.focalX ?? 50}
+                      onChange={(e) =>
+                        updateUploadedCoverFrame({ focalX: Number(e.target.value) })
+                      }
+                    />
+                    <em>{coverImage.focalX ?? 50}%</em>
+                  </label>
+                  <label className="cover-adjust-row">
+                    <span>Vertical</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={coverImage.focalY ?? 50}
+                      onChange={(e) =>
+                        updateUploadedCoverFrame({ focalY: Number(e.target.value) })
+                      }
+                    />
+                    <em>{coverImage.focalY ?? 50}%</em>
+                  </label>
+                  <label className="cover-adjust-row">
+                    <span>Zoom</span>
+                    <input
+                      type="range"
+                      min={100}
+                      max={200}
+                      step={5}
+                      value={Math.round((coverImage.zoom ?? 1) * 100)}
+                      onChange={(e) =>
+                        updateUploadedCoverFrame({ zoom: Number(e.target.value) / 100 })
+                      }
+                    />
+                    <em>{(coverImage.zoom ?? 1).toFixed(2)}×</em>
+                  </label>
+                  <button
+                    type="button"
+                    className="cover-adjust-reset"
+                    onClick={() => updateUploadedCoverFrame({ focalX: 50, focalY: 50, zoom: 1 })}
+                  >
+                    <RotateCcw size={12} /> Reset frame
+                  </button>
+                </div>
+              )}
+
               <div className="cover-preview-box__actions">
+                <button
+                  type="button"
+                  className={`btn btn--light btn--sm${adjustingCover ? ' cover-adjust-btn--active' : ''}`}
+                  onClick={() => setAdjustingCover((prev) => !prev)}
+                >
+                  <SlidersHorizontal size={13} />
+                  {adjustingCover ? 'Done' : 'Adjust'}
+                </button>
                 <label className="btn btn--light btn--sm">
                   Replace
                   <input
@@ -1002,7 +1237,10 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                 <button
                   type="button"
                   className="btn btn--light btn--sm"
-                  onClick={() => void handleRemoveCover()}
+                  onClick={() => {
+                    setAdjustingCover(false);
+                    void handleRemoveCover();
+                  }}
                 >
                   Remove
                 </button>

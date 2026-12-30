@@ -79,7 +79,11 @@ function sanitizePreviewCover(
     resourceType: 'image',
     scope: 'entry-cover',
   };
-  return cover.alt ? { ...base, alt: cover.alt } : base;
+  if (cover.alt) base.alt = cover.alt;
+  if (typeof cover.focalX === 'number') base.focalX = cover.focalX;
+  if (typeof cover.focalY === 'number') base.focalY = cover.focalY;
+  if (typeof cover.zoom === 'number') base.zoom = cover.zoom;
+  return base;
 }
 
 function mapPreviewDoc(id: string, data: Record<string, unknown>): EntryPreview {

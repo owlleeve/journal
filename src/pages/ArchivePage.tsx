@@ -18,6 +18,7 @@ import {
   type JournalEntry,
   type MediaAsset,
   type MoodKey,
+  type PreviewMediaAsset,
 } from '@/types/journal';
 import { formatStoryDate, getMoodMeta } from '@/utils/text';
 
@@ -27,7 +28,7 @@ interface ArchiveItem {
   slug: string;
   excerpt: string | null;
   coverUrl: string | null;
-  coverAsset?: MediaAsset | null;
+  coverAsset?: MediaAsset | PreviewMediaAsset | null;
   chapterId: string | null;
   chapterName: string | null;
   tags: string[];
@@ -46,7 +47,7 @@ function previewToArchiveItem(p: EntryPreview): ArchiveItem {
     slug: p.slug,
     excerpt: p.visibility === 'public' ? p.excerpt : null,
     coverUrl: p.visibility === 'public' ? (p.coverImage?.secureUrl ?? null) : null,
-    coverAsset: null,
+    coverAsset: p.visibility === 'public' ? (p.coverImage ?? null) : null,
     chapterId: p.chapterId,
     chapterName: p.chapterName,
     tags: p.tags,

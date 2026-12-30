@@ -29,6 +29,9 @@ export interface MediaAsset {
   deliveryType?: MediaDeliveryType;
   scope: MediaScope;
   alt?: string;
+  focalX?: number;
+  focalY?: number;
+  zoom?: number;
 }
 
 export interface PreviewMediaAsset {
@@ -37,6 +40,9 @@ export interface PreviewMediaAsset {
   resourceType: 'image';
   scope: 'entry-cover';
   alt?: string;
+  focalX?: number;
+  focalY?: number;
+  zoom?: number;
 }
 
 export interface EntryAttachment {

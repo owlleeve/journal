@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Pause, Play } from 'lucide-react';
+import { getCoverImageStyle } from '@/components/AuthenticatedImage';
 import { Layout } from '@/components/Layout';
 import { useSiteSettings } from '@/hooks/useSiteSettings';
 import { previewOptions } from '@/hooks/usePreviews';
@@ -78,7 +79,12 @@ export function LandingPage() {
           </div>
         </section>
         <Link className="latest" to={latest ? '/entry/' + latest.slug : '/archive'}>
-          <img className="latest-photo" src={latest?.coverImage?.secureUrl || '/assets/records.webp'} alt="" />
+          <img
+            className="latest-photo"
+            src={latest?.coverImage?.secureUrl || '/assets/records.webp'}
+            style={getCoverImageStyle(latest?.coverImage)}
+            alt=""
+          />
           <div>
             <div className="eyebrow">{latest ? 'Latest entry' : 'The collection'} {latest && <time>{formatStoryDate(latest.storyDate)}</time>}</div>
             <h2>{latest?.title || 'Explore the archive'} <ArrowUpRight aria-hidden="true"/></h2>

@@ -15,9 +15,6 @@ export function WritePage() {
               <ArrowLeft size={15} /> Back to Archive
             </Link>
             <h1 className="serif-title archive-display">Write</h1>
-            <p className="archive-lead-note">
-              Saved locally as you type and synced to Firestore automatically.
-            </p>
           </div>
 
           <EntryEditor mode="create" />

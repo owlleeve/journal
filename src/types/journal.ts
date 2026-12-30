@@ -167,7 +167,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   heroGreeting: "hi, i'm",
   heroNameFirst: 'olivia',
   heroNameSecond: 'oktaviani',
-  heroDescription: 'a place for my thoughts, stories, and little moments',
+  heroDescription: 'Little joys, late nights, and everything in between.',
   aboutBio:
     'Writing to remember the small days — quiet evenings, campus skies, and unfinished thoughts.',
   ownerAvatar: null,

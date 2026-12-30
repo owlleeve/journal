@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useEffect, type ReactNode } from 'react';
 import { Navbar } from '@/components/Navbar';
 
 export type PageTone = 'navy' | 'cream' | 'ice';
@@ -10,8 +11,12 @@ interface LayoutProps {
 }
 
 export function Layout({ children, hideFooter = false, tone = 'navy' }: LayoutProps) {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [pathname]);
   return (
-    <div className={`page-shell page-shell--${tone}`}>
+    <div data-page={pathname.split("/")[1] || "home"} className={`page-shell page-shell--${tone}`}>
       <Navbar tone={tone} />
       {children}
       {!hideFooter && (

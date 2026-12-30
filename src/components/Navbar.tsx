@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Archive, BarChart3, LogOut, Menu, PenLine, Settings, X } from 'lucide-react';
+import { Archive, KeyRound, Search, BarChart3, LogOut, Menu, PenLine, Settings, X } from 'lucide-react';
+import { useSiteSettings } from '@/hooks/useSiteSettings';
+import { DEFAULT_SITE_SETTINGS } from '@/types/journal';
 import { useAuth } from '@/context/AuthContext';
 import type { PageTone } from '@/components/Layout';
 
@@ -10,6 +12,9 @@ interface NavbarProps {
 
 export function Navbar({ tone = 'navy' }: NavbarProps) {
   const { isOwner, signOut } = useAuth();
+  const about = useRef<HTMLDialogElement>(null);
+  const { data: info = DEFAULT_SITE_SETTINGS } = useSiteSettings();
+  const photo = info.landingPhoto?.secureUrl || info.ownerAvatar?.secureUrl;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const isLightSurface = tone === 'cream' || tone === 'ice';
 
@@ -36,7 +41,7 @@ export function Navbar({ tone = 'navy' }: NavbarProps) {
         <div className="navbar__inner">
           <Link to="/" className="navbar__brand" onClick={closeDrawer}>
             <img
-              src="/owlleeve-logo.png"
+              src="/eyes.svg"
               alt="Owlleeve"
               className="navbar__logo"
               width={32}
@@ -50,6 +55,7 @@ export function Navbar({ tone = 'navy' }: NavbarProps) {
             className={`navbar__nav${isOwner ? ' navbar__nav--owner' : ''}`}
             aria-label="Main navigation"
           >
+            <NavLink to="/" className={navLinkClass} end>Home</NavLink>
             <NavLink to="/archive" className={navLinkClass}>
               Archive
             </NavLink>
@@ -77,9 +83,11 @@ export function Navbar({ tone = 'navy' }: NavbarProps) {
                 </button>
               </>
             ) : (
-              <NavLink to="/login" className={navLinkClass}>
-                Owner
-              </NavLink>
+              <>
+                <button type="button" className="navbar__link" onClick={() => about.current?.showModal()}>About</button>
+                <Link to="/archive#search" className="navbar__link" aria-label="Search stories"><Search size={19} /></Link>
+                <NavLink to="/login" className={navLinkClass} title="Owner login" aria-label="Owner login"><KeyRound size={17} /></NavLink>
+              </>
             )}
           </nav>
 
@@ -99,6 +107,19 @@ export function Navbar({ tone = 'navy' }: NavbarProps) {
         </div>
       </header>
 
+      <dialog className="about" ref={about} aria-labelledby="about-heading"
+        onClick={e => { if (e.target === e.currentTarget) about.current?.close(); }}>
+        <div className="about-inner">
+          <button className="close-about" aria-label="Close about" onClick={() => about.current?.close()}><X /></button>
+          <img src={photo || '/assets/sleep.webp'} alt={photo ? info.ownerName : ''} loading="lazy" />
+          <div>
+            <span>{info.heroGreeting}</span>
+            <h2 id="about-heading">{info.heroNameFirst} <em>{info.heroNameSecond}</em></h2>
+            <p>{info.aboutBio}</p>
+            <Link to="/archive" onClick={() => about.current?.close()}>Read my journal ↗</Link>
+          </div>
+        </div>
+      </dialog>
       {/* Right-side Mobile Drawer for logged-in Owner */}
       {isOwner && (
         <>
@@ -112,11 +133,11 @@ export function Navbar({ tone = 'navy' }: NavbarProps) {
             id="owner-mobile-drawer"
             className={`owner-drawer${drawerOpen ? ' owner-drawer--open' : ''}`}
             aria-label="Owner navigation"
-            aria-hidden={!drawerOpen}
+            aria-hidden={!drawerOpen} inert={!drawerOpen}
           >
             <div className="owner-drawer__header">
               <span className="owner-drawer__brand">
-                <img src="/owlleeve-logo.png" alt="Owlleeve" width={28} height={28} />
+                <img src="/eyes.svg" alt="Owlleeve" width={28} height={28} />
                 <span>owlleeve</span>
               </span>
               <button

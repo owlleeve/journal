@@ -44,7 +44,7 @@ export function LoginPage() {
         <main className="login-page archive-stage">
           <section className="login-panel">
             <img
-              src="/owlleeve-logo.png"
+              src="/assets/sleep.webp"
               alt="Owlleeve"
               width={56}
               height={56}
@@ -53,8 +53,7 @@ export function LoginPage() {
 
             <h1 className="serif-title login-panel__title">Owner Access</h1>
             <p className="login-panel__subtitle">
-              Sign in with Olivia&apos;s verified Firebase account to write, manage private entries,
-              and update journal settings.
+              Sign in to pick up where you left off.
             </p>
 
             {!isFirebaseConfigured && (
@@ -121,7 +120,7 @@ export function LoginPage() {
               </button>
             </form>
 
-            <p className="login-footnote">Public registration is disabled. Owner UID is enforced.</p>
+            <p className="login-footnote">Just for the author.</p>
 
             <div className="login-back-wrap">
               <Link to="/" className="entry-back-link" style={{ fontSize: '0.84rem' }}>

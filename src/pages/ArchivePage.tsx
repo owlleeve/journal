@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import Fuse from 'fuse.js';
 import { ArrowRight, Lock, PenLine, Search, X } from 'lucide-react';
@@ -8,7 +8,8 @@ import { Layout } from '@/components/Layout';
 import { useAuth } from '@/context/AuthContext';
 import { useChapters, useSiteSettings } from '@/hooks/useSiteSettings';
 import { isFirebaseConfigured } from '@/lib/firebase';
-import { listEntryPreviews, listOwnerEntries } from '@/services/entries';
+import { previewOptions } from '@/hooks/usePreviews';
+import { listOwnerEntries } from '@/services/entries';
 import {
   DEFAULT_SITE_SETTINGS,
   type EntryPreview,
@@ -90,18 +91,23 @@ export function ArchivePage() {
   const [selectedMood, setSelectedMood] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<'all' | 'public' | 'private' | 'draft'>('all');
 
-  const { data: items = [], isLoading, error } = useQuery<ArchiveItem[]>({
-    queryKey: ['archive', isOwner ? 'owner' : 'guest'],
-    queryFn: async () => {
-      if (!isFirebaseConfigured) return [];
-      if (isOwner) {
-        const entries = await listOwnerEntries();
-        return entries.map(entryToArchiveItem);
-      }
-      const previews = await listEntryPreviews();
-      return previews.map(previewToArchiveItem);
-    },
+  const { hash, key } = useLocation();
+  useEffect(() => {
+    if (hash === '#search') document.getElementById('search')?.focus();
+  }, [hash, key]);
+
+  const guestQuery = useQuery({
+    ...previewOptions,
+    enabled: !isOwner,
+    select: previews => previews.map(previewToArchiveItem),
   });
+  const ownerQuery = useQuery({
+    queryKey: ['archive', 'owner'],
+    enabled: isOwner && isFirebaseConfigured,
+    queryFn: listOwnerEntries,
+    select: entries => entries.map(entryToArchiveItem),
+  });
+  const { data: items = [], isLoading, error } = isOwner ? ownerQuery : guestQuery;
 
   const availableYears = useMemo(() => {
     const years = new Set<number>();
@@ -227,8 +233,12 @@ export function ArchivePage() {
     setOwnerFilter('all');
   };
 
-  const leadItem = filteredItems[0] ?? null;
-  const remainingItems = filteredItems.slice(1);
+  const months = new Map<string, ArchiveItem[]>();
+  for (const item of filteredItems) {
+    const month = item.storyDate.slice(0, 7);
+    if (!months.has(month)) months.set(month, []);
+    months.get(month)?.push(item);
+  }
 
   return (
     <Layout tone="navy">
@@ -236,34 +246,9 @@ export function ArchivePage() {
         <div className="archive-atmosphere__grain" aria-hidden="true" />
 
         <main className="page-content archive-stage">
-          {/* Clean Editorial Header */}
           <section className="archive-head">
-            <div className="archive-head__title-col">
-              <h1 className="serif-title archive-display">Archive</h1>
-              <p className="archive-lead-note">
-                Notes, stories, and quiet days kept in order.
-              </p>
-            </div>
-
-            <div className="archive-head__search-col">
-              <div className="archive-search-wrap">
-                <Search size={15} className="archive-search__icon" />
-                <input
-                  type="search"
-                  className="archive-search__input"
-                  placeholder="Search stories…"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  aria-label="Search journal entries"
-                />
-              </div>
-
-              {isOwner && (
-                <Link to="/write" className="btn btn--primary btn--sm">
-                  <PenLine size={14} /> Write
-                </Link>
-              )}
-            </div>
+            <h1 className="serif-title archive-display">The <em>Archive</em></h1>
+            <img src="/assets/records.webp" alt="" />
           </section>
 
           {!isFirebaseConfigured && (
@@ -276,8 +261,12 @@ export function ArchivePage() {
             </div>
           )}
 
-          {/* Restrained Inline Filter Bar (no translucent box) */}
           <section className="archive-controls" aria-label="Archive filters">
+            <label className="archive-search-wrap">
+              <Search size={19} />
+              <input id="search" type="search" placeholder="Search stories…" value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)} aria-label="Search journal entries" />
+            </label>
             <div className="archive-year-pills">
               <button
                 type="button"
@@ -405,27 +394,15 @@ export function ArchivePage() {
             </section>
           ) : (
             <div className="archive-editorial">
-              {leadItem && (
-                <ArchiveFeatureRow
-                  item={leadItem}
-                  isOwner={isOwner}
-                  showMood={settings.appearance.showMoodInArchive}
-                />
-              )}
-
-              {remainingItems.length > 0 && (
-                <div className="archive-stream">
-                  {remainingItems.map((item, idx) => (
-                    <ArchiveStreamRow
-                      key={item.id}
-                      item={item}
-                      isOwner={isOwner}
-                      showMood={settings.appearance.showMoodInArchive}
-                      variant={idx % 3 === 1 ? 'offset' : 'standard'}
-                    />
+              {Array.from(months, ([month, entries]) => (
+                <section className="month" key={month}>
+                  <h2>{new Date(month + '-01T00:00:00').toLocaleString('en-US', { month: 'long' })} <em>{month.slice(0, 4)}</em></h2>
+                  {entries.map(item => (
+                    <StoryRow key={item.id} item={item} isOwner={isOwner}
+                      showMood={settings.appearance.showMoodInArchive} />
                   ))}
-                </div>
-              )}
+                </section>
+              ))}
             </div>
           )}
         </main>
@@ -434,171 +411,36 @@ export function ArchivePage() {
   );
 }
 
-function ArchiveFeatureRow({
-  item,
-  isOwner,
-  showMood,
-}: {
+function StoryRow({ item, isOwner, showMood }: {
   item: ArchiveItem;
   isOwner: boolean;
   showMood: boolean;
 }) {
-  const isLockedForGuest = item.visibility === 'private' && !isOwner;
-  const moodMeta = showMood ? getMoodMeta(item.mood) : null;
-
+  const locked = item.visibility === 'private' && !isOwner;
+  const mood = showMood ? getMoodMeta(item.mood)?.label : null;
   return (
-    <article className={`archive-lead${isLockedForGuest ? ' archive-lead--private' : ''}`}>
-      <div className="archive-lead__media">
-        {!isLockedForGuest && (item.coverAsset || item.coverUrl) ? (
-          <AuthenticatedImage
-            asset={item.coverAsset}
-            src={item.coverUrl ?? undefined}
-            alt={item.title}
-            className="archive-lead__img"
-          />
-        ) : (
-          <div className="archive-media-placeholder">
-            {isLockedForGuest ? (
-              <div className="archive-private-plate">
-                <Lock size={18} />
-                <span>Private</span>
-              </div>
-            ) : (
-              <span>{formatStoryDate(item.storyDate)}</span>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="archive-lead__body">
-        <div className="archive-meta-row">
-          <time className="archive-date">{formatStoryDate(item.storyDate)}</time>
-          <span className={`badge badge--${item.visibility}`}>
-            {item.visibility === 'private' && <Lock size={11} />}
-            {item.visibility === 'public' ? 'Public' : 'Private'}
-          </span>
-          {item.status === 'draft' && <span className="badge badge--draft">Draft</span>}
-          {item.chapterName && <span className="archive-meta-dot">{item.chapterName}</span>}
-          {moodMeta && <span className="archive-meta-dot">{moodMeta.label}</span>}
-        </div>
-
-        <h2 className="serif-title archive-lead__title">
-          {isLockedForGuest ? (
-            <span>{item.title}</span>
-          ) : (
-            <Link to={`/entry/${item.slug}`}>{item.title}</Link>
-          )}
-        </h2>
-
-        {isLockedForGuest ? (
-          <p className="archive-private-note">
-            Kept private — readable only by the journal owner.
-          </p>
-        ) : (
-          item.excerpt && <p className="archive-lead__excerpt">{item.excerpt}</p>
-        )}
-
-        <div className="archive-lead__footer">
-          {!isLockedForGuest ? (
-            <Link to={`/entry/${item.slug}`} className="archive-read-link">
-              Read story <ArrowRight size={15} />
-            </Link>
-          ) : (
-            <span className="archive-locked-label">
-              <Lock size={13} /> Content hidden
-            </span>
-          )}
-
-          {isOwner && (
-            <Link to={`/edit/${item.id}`} className="archive-edit-link">
-              <PenLine size={13} /> Edit
-            </Link>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function ArchiveStreamRow({
-  item,
-  isOwner,
-  showMood,
-  variant,
-}: {
-  item: ArchiveItem;
-  isOwner: boolean;
-  showMood: boolean;
-  variant: 'standard' | 'offset';
-}) {
-  const isLockedForGuest = item.visibility === 'private' && !isOwner;
-  const moodMeta = showMood ? getMoodMeta(item.mood) : null;
-
-  return (
-    <article
-      className={`archive-row archive-row--${variant}${isLockedForGuest ? ' archive-row--private' : ''}`}
-    >
-      <div className="archive-row__date-col">
-        <time className="archive-date">{formatStoryDate(item.storyDate)}</time>
-        <div className="archive-row__badges">
-          <span className={`badge badge--${item.visibility}`}>
-            {item.visibility === 'private' && <Lock size={11} />}
-            {item.visibility === 'public' ? 'Public' : 'Private'}
-          </span>
-          {item.status === 'draft' && <span className="badge badge--draft">Draft</span>}
-        </div>
-        {item.chapterName && <span className="archive-row__chapter">{item.chapterName}</span>}
-        {moodMeta && <span className="archive-row__mood">{moodMeta.label}</span>}
-      </div>
-
-      <div className="archive-row__content-col">
-        <h3 className="serif-title archive-row__title">
-          {isLockedForGuest ? (
-            <span>{item.title}</span>
-          ) : (
-            <Link to={`/entry/${item.slug}`}>{item.title}</Link>
-          )}
+    <article className="story-row">
+      <time dateTime={item.storyDate}>{formatStoryDate(item.storyDate)}</time>
+      <div className="row-title">
+        <h3>{locked ? item.title :
+          <Link to={item.status === 'draft' ? '/edit/' + item.id : '/entry/' + item.slug}>
+            {item.title || 'Untitled entry'}
+          </Link>}
         </h3>
-
-        {isLockedForGuest ? (
-          <p className="archive-private-note">Private — only visible to Olivia.</p>
-        ) : (
-          item.excerpt && <p className="archive-row__excerpt">{item.excerpt}</p>
-        )}
-
-        <div className="archive-row__actions">
-          {!isLockedForGuest && (
-            <Link to={`/entry/${item.slug}`} className="archive-read-link">
-              Read <ArrowRight size={14} />
-            </Link>
-          )}
-          {!isLockedForGuest && item.tags.length > 0 && (
-            <div className="archive-row__tags">
-              {item.tags.slice(0, 3).map((tag) => (
-                <span key={tag} className="archive-tag">
-                  #{tag}
-                </span>
-              ))}
-            </div>
-          )}
-          {isOwner && (
-            <Link to={`/edit/${item.id}`} className="archive-edit-link">
-              <PenLine size={13} /> Edit
-            </Link>
-          )}
-        </div>
+        {item.visibility === 'private' && <small><Lock size={12} /> Private</small>}
+        {item.status === 'draft' && <small>Draft</small>}
+        {!locked && item.excerpt && <p>{item.excerpt}</p>}
       </div>
-
-      {!isLockedForGuest && (item.coverAsset || item.coverUrl) && (
-        <div className="archive-row__thumb">
-          <AuthenticatedImage
-            asset={item.coverAsset}
-            src={item.coverUrl ?? undefined}
-            alt={item.title}
-            className="archive-row__img"
-          />
-        </div>
+      <div className="row-notes">
+        {item.chapterName}
+        {mood && <small>{mood}</small>}
+      </div>
+      {!locked && (item.coverAsset || item.coverUrl) && (
+        <AuthenticatedImage asset={item.coverAsset} src={item.coverUrl ?? undefined}
+          className="row-image" alt="" />
       )}
+      {isOwner && <Link to={'/edit/' + item.id} className="row-edit" aria-label={'Edit ' + item.title}><PenLine size={17}/></Link>}
+      {!locked && <ArrowRight className="row-arrow" aria-hidden="true" />}
     </article>
   );
 }

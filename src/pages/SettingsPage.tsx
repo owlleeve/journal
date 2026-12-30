@@ -282,7 +282,7 @@ export function SettingsPage() {
             <div>
               <h1 className="serif-title archive-display">Settings</h1>
               <p className="archive-lead-note">
-                Manage your profile, landing photograph, chapters, tags, Trash, and backups.
+                Manage your profile, About photo, chapters, tags, Trash, and backups.
               </p>
             </div>
             {feedback && <div className="settings-toast">{feedback}</div>}
@@ -295,7 +295,7 @@ export function SettingsPage() {
               className={`settings-nav__item${tab === 'profile' ? ' settings-nav__item--active' : ''}`}
               onClick={() => setTab('profile')}
             >
-              <User size={16} /> Profile &amp; Landing
+              <User size={16} /> Profile &amp; About
             </button>
             <button
               type="button"
@@ -342,7 +342,7 @@ export function SettingsPage() {
               <form onSubmit={(e) => void handleSaveProfile(e)} className="settings-stack">
                 <div className="settings-profile-row">
                   <img
-                    src={form.ownerAvatar?.secureUrl || '/owlleeve-logo.png'}
+                    src={form.ownerAvatar?.secureUrl || '/eyes.svg'}
                     alt={form.ownerName}
                     className="settings-avatar"
                   />
@@ -370,23 +370,23 @@ export function SettingsPage() {
 
                 <div>
                   <span className="field__label" style={{ display: 'block', marginBottom: 8 }}>
-                    Landing Page Background Photo (max 5 MB, Cloudinary)
+                    About Photo (max 5 MB, Cloudinary)
                   </span>
                   <div className="landing-photo-manager">
                     {pendingLandingPreview ? (
                       <img
                         src={pendingLandingPreview}
-                        alt="Pending landing background preview"
+                        alt="Pending About photo preview"
                         className="landing-photo-preview"
                       />
                     ) : form.landingPhoto?.secureUrl ? (
                       <img
                         src={form.landingPhoto.secureUrl}
-                        alt="Landing background"
+                        alt="About photo"
                         className="landing-photo-preview"
                       />
                     ) : (
-                      <div className="landing-photo-empty">No landing photo uploaded yet</div>
+                      <div className="landing-photo-empty">No About photo uploaded yet</div>
                     )}
                     <div className="landing-photo-actions">
                       {pendingLandingPreview ? (
@@ -463,7 +463,7 @@ export function SettingsPage() {
 
                 <div className="settings-grid-3">
                   <label className="field">
-                    <span className="field__label">Hero Greeting</span>
+                    <span className="field__label">About greeting</span>
                     <input
                       className="input"
                       value={form.heroGreeting}
@@ -479,7 +479,7 @@ export function SettingsPage() {
                     />
                   </label>
                   <label className="field">
-                    <span className="field__label">Hero Second Name</span>
+                    <span className="field__label">About last name</span>
                     <input
                       className="input"
                       value={form.heroNameSecond}

@@ -123,6 +123,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     initialEntry?.visibility ?? initialLocal?.visibility ?? 'private'
   );
 
+  const [focused, setFocused] = useState(false);
   const [activeTab, setActiveTab] = useState<'write' | 'preview'>('write');
   const [autosaveState, setAutosaveState] = useState<AutosaveState>('idle');
   const [lastSavedTime, setLastSavedTime] = useState<string>('');
@@ -151,7 +152,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     el.style.height = 'auto';
     const minH = window.innerWidth <= 640 ? 280 : 400;
     el.style.height = `${Math.max(minH, el.scrollHeight)}px`;
-  }, [content, activeTab]);
+  }, [content, activeTab, focused]);
 
   const editableSnapshot = useMemo(
     () =>
@@ -499,7 +500,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
   };
 
   return (
-    <div className="editor-layout">
+    <div className="editor-layout" data-focused={focused}>
       {/* Main Writing Canvas */}
       <section className="editor-main paper-surface">
         <div className="editor-topbar">
@@ -520,6 +521,8 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
             </button>
           </div>
 
+          <button type="button" className="focus-mode" aria-pressed={focused}
+            onClick={() => setFocused(!focused)}>{focused ? 'Exit focus' : 'Focus'}</button>
           <div className="editor-autosave" aria-live="polite">
             {autosaveState === 'syncing' && (
               <>
@@ -567,7 +570,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
             <input
               type="text"
               className="editor-excerpt-input"
-              placeholder="Short excerpt (optional — shown on Archive for public entries)"
+              placeholder="Short excerpt (optional)"
               value={excerpt}
               onChange={(e) => {
                 markDirty();
@@ -646,8 +649,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
               {visibility === 'private' && (
                 <p className="editor-privacy-hint">
-                  Private cover &amp; inline photos use Cloudinary authenticated delivery and are only
-                  accessible to the signed-in Owner (never exposed in public Archive previews).
+                  Only you can read this entry and see its photos.
                 </p>
               )}
 
@@ -675,7 +677,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
             <h1 className="serif-title" style={{ fontSize: '2.3rem', marginBottom: 18, color: 'var(--color-ice)' }}>
               {title || 'Untitled Entry'}
             </h1>
-            <div className="prose prose--dark">
+            <div className="prose">
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -693,6 +695,8 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
 
       {/* Right Metadata & Publishing Panel */}
       <aside className="editor-sidebar paper-surface">
+        <h2>Entry details</h2>
+        <img className="sleepy" src="/assets/sleep.webp" alt="" />
         <div className="editor-sidebar__section">
           <span className="field__label">Visibility</span>
           <div className="visibility-options">
@@ -722,7 +726,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
               <Lock size={16} />
               <div>
                 <strong>Private</strong>
-                <span>Only title &amp; photo on Archive</span>
+                <span>Content and photos hidden</span>
               </div>
             </button>
           </div>

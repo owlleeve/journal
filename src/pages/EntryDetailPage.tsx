@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
@@ -58,7 +59,7 @@ export function EntryDetailPage() {
         <main className="private-gate">
           <div className="private-gate__panel">
             <img
-              src="/owlleeve-logo.png"
+              src="/eyes.svg"
               alt="Owlleeve"
               width={56}
               height={56}
@@ -88,6 +89,7 @@ export function EntryDetailPage() {
 
   return (
     <Layout tone="cream">
+      <ReadingProgress />
       <main className="page-content">
         <div className="entry-topbar">
           <Link to="/archive" className="entry-back-link entry-back-link--light">
@@ -102,15 +104,6 @@ export function EntryDetailPage() {
         </div>
 
         <article className={`entry-article paper-surface ${widthClass}`}>
-          {entry.coverImage && (
-            <figure className="entry-cover">
-              <AuthenticatedImage
-                asset={entry.coverImage}
-                alt={entry.coverImage.alt || entry.title}
-              />
-            </figure>
-          )}
-
           <div className="entry-body">
             <header className="entry-header">
               <div className="entry-meta">
@@ -135,6 +128,15 @@ export function EntryDetailPage() {
                 <span>{entry.wordCount.toLocaleString()} words</span>
               </div>
             </header>
+
+            {entry.coverImage && (
+              <figure className="entry-cover">
+                <AuthenticatedImage
+                  asset={entry.coverImage}
+                  alt={entry.coverImage.alt || entry.title}
+                />
+              </figure>
+            )}
 
             <div className={proseClass}>
               <ReactMarkdown
@@ -163,4 +165,26 @@ export function EntryDetailPage() {
       </main>
     </Layout>
   );
+}
+
+function ReadingProgress() {
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    function update() {
+      const length = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = length > 0 ? Math.min(1, Math.max(0, window.scrollY / length)) : 1;
+      if (bar.current) bar.current.style.transform = 'scaleX(' + progress + ')';
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(document.body);
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    update();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
+  return <div className="reading-progress" ref={bar} aria-hidden="true" />;
 }

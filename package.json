@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/newsreader": "^6.0.2",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
     "@tanstack/react-query": "^5.66.0",
     "browser-image-compression": "^2.0.2",
     "firebase": "^11.3.1",

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { EmailAuthProvider, linkWithCredential, updatePassword } from 'firebase/auth';
 import { useAuth } from '@/context/AuthContext';
-import { auth, OWNER_UID } from '@/lib/firebase';
+import { auth } from '@/lib/firebase';
 
 function passwordError(error: unknown) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
@@ -37,6 +37,7 @@ export function EmailLoginSettings() {
 
   const linked = saved || user.providerData.some(p => p.providerId === EmailAuthProvider.PROVIDER_ID);
   const email = user.email;
+  const uid = user.uid;
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -45,7 +46,7 @@ export function EmailLoginSettings() {
     setError('');
     setSaved(false);
     const owner = auth?.currentUser;
-    if (!owner || owner.uid !== OWNER_UID || owner.email !== email) {
+    if (!owner || owner.uid !== uid || owner.email !== email) {
       setError('Your session changed. Sign in again before continuing.');
       return;
     }

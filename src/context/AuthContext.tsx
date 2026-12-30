@@ -16,7 +16,8 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
-import { auth, googleProvider, isFirebaseConfigured, OWNER_UID, requireAuth } from '@/lib/firebase';
+import { auth, googleProvider, isFirebaseConfigured, requireAuth } from '@/lib/firebase';
+import { isOwnerUid } from '@/lib/owners';
 
 export type UserRole = 'owner' | 'guest';
 
@@ -34,10 +35,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function isAuthorizedOwner(user: User | null): boolean {
-  if (!user || !OWNER_UID) return false;
-  return user.uid === OWNER_UID;
-}
+const denied = 'This account does not have owner access to this journal. Try the other account.';
 
 function formatGoogleAuthError(err: unknown): string {
   const code =
@@ -79,61 +77,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const authInstance = auth;
 
-    // Handle redirect return if Google Sign-In fell back to signInWithRedirect
-    void getRedirectResult(authInstance)
-      .then(async (redirectResult) => {
-        if (redirectResult?.user && !isAuthorizedOwner(redirectResult.user)) {
-          await firebaseSignOut(authInstance);
-          setUser(null);
-          setAuthError(
-            'This Google account does not match the configured owner UID. Access denied.'
-          );
-        }
-      })
-      .catch((err) => {
-        setAuthError(formatGoogleAuthError(err));
-      });
-
+    // The observer handles restored sessions, redirects and interactive sign-ins.
+    void getRedirectResult(authInstance).catch(err => setAuthError(formatGoogleAuthError(err)));
+    let active = true;
     const unsubscribe = onAuthStateChanged(authInstance, async (firebaseUser) => {
+      setUser(null);
       if (firebaseUser) {
-        if (isAuthorizedOwner(firebaseUser)) {
+        setIsLoading(true);
+        const allowed = await isOwnerUid(firebaseUser.uid, authInstance.app.options.projectId)
+          .catch(() => false);
+        if (!active || authInstance.currentUser !== firebaseUser) return;
+        if (allowed) {
           setUser(firebaseUser);
           setAuthError(null);
         } else {
-          // Reject any account that is not the verified Owner UID
+          setAuthError(denied);
           await firebaseSignOut(authInstance);
-          setUser(null);
-          setAuthError(
-            'This account is not authorized as the journal owner. Only Olivia can sign in.'
-          );
         }
-      } else {
-        setUser(null);
       }
       setIsLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthError(null);
-    if (!OWNER_UID) {
-      setAuthError('VITE_OWNER_UID is not configured in environment variables.');
-      return false;
-    }
     try {
       const authInstance = requireAuth();
-      const result = await signInWithPopup(authInstance, googleProvider);
-      if (!isAuthorizedOwner(result.user)) {
-        await firebaseSignOut(authInstance);
-        setAuthError(
-          'This Google account does not match the configured owner UID. Access denied.'
-        );
-        return false;
-      }
+      await signInWithPopup(authInstance, googleProvider);
       return true;
     } catch (err) {
       const code =
@@ -163,23 +140,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
     setAuthError(null);
-    if (!OWNER_UID) {
-      setAuthError('VITE_OWNER_UID is not configured in environment variables.');
-      return false;
-    }
     try {
       const authInstance = requireAuth();
-      const result = await signInWithEmailAndPassword(authInstance, email.trim(), password);
-      if (!isAuthorizedOwner(result.user)) {
-        await firebaseSignOut(authInstance);
-        setAuthError('This account is not authorized as the journal owner.');
-        return false;
-      }
+      await signInWithEmailAndPassword(authInstance, email.trim(), password);
       return true;
     } catch (err) {
       const code = err && typeof err === 'object' && 'code' in err ? err.code : '';
       if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
-        setAuthError('Check your email and journal password. To set a new password, sign in with Google and open Settings → Email login.');
+        setAuthError('Check your email and journal password. Use the password for this specific account.');
       } else {
         setAuthError(err instanceof Error ? err.message : 'Unable to sign in with email.');
       }
@@ -193,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const isOwner = isAuthorizedOwner(user);
+  const isOwner = user !== null;
   const role: UserRole = isOwner ? 'owner' : 'guest';
 
   const value = useMemo<AuthContextValue>(

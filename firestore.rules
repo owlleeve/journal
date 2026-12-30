@@ -2,10 +2,13 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // IMPORTANT: Replace 42tlO6GQNGXmnoCBbKwPCnwtSS02 with your actual Firebase Auth UID
-    // (the same UID configured in VITE_OWNER_UID) before deploying rules.
+    // Keep in sync with src/lib/owners.ts. Only signed-in journal owners.
     function isOwner() {
-      return request.auth != null && request.auth.uid == '42tlO6GQNGXmnoCBbKwPCnwtSS02';
+      return request.auth != null
+        && hashing.sha256(request.auth.uid).toHexString().lower() in [
+          '0bd41e577216227c2948f7f897327fa249ec8e61cbf6c4938827589f33ba59ad',
+          'd03f034b6d8102de36763e6809fed5d7ed60c7959c9bb86354ee5c5e78dc8ef9'
+        ];
     }
 
     // Full journal entries:

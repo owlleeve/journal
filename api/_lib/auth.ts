@@ -1,3 +1,4 @@
+import { isOwnerUid } from '../../src/lib/owners.js';
 import crypto from 'node:crypto';
 
 const GOOGLE_CERTS_URL =
@@ -46,16 +47,15 @@ export interface VerifiedOwner {
 
 /**
  * Cryptographically verifies a Firebase Auth ID token (RS256) against Google's official
- * Secure Token public X.509 certificates and confirms the caller matches OWNER_UID.
+ * Secure Token public X.509 certificates and confirms the caller is a journal owner.
  */
 export async function verifyOwnerRequest(authHeader: string | undefined): Promise<VerifiedOwner> {
-  const ownerUid = process.env.OWNER_UID?.trim();
   const projectId =
     process.env.FIREBASE_PROJECT_ID?.trim() || process.env.VITE_FIREBASE_PROJECT_ID?.trim();
 
-  if (!ownerUid || !projectId) {
+  if (!projectId) {
     throw new Error(
-      'Server environment is missing OWNER_UID or FIREBASE_PROJECT_ID (or VITE_FIREBASE_PROJECT_ID).'
+      'Server environment is missing FIREBASE_PROJECT_ID (or VITE_FIREBASE_PROJECT_ID).'
     );
   }
 
@@ -119,7 +119,7 @@ export async function verifyOwnerRequest(authHeader: string | undefined): Promis
   if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
     throw new Error('Firebase ID token issuer does not match project.');
   }
-  if (!payload.sub || payload.sub !== ownerUid) {
+  if (typeof payload.sub !== 'string' || !(await isOwnerUid(payload.sub, projectId))) {
     throw new Error('Forbidden: caller is not the configured journal owner.');
   }
 

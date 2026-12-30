@@ -255,8 +255,7 @@ export function ArchivePage() {
             <div className="config-banner">
               <div>
                 <strong>Firebase is not configured yet.</strong> Copy <code>.env.example</code> to{' '}
-                <code>.env.local</code> and add your Firebase credentials and{' '}
-                <code>VITE_OWNER_UID</code> to load live entries from Firestore.
+                <code>.env.local</code> and add your Firebase credentials to load live entries from Firestore.
               </div>
             </div>
           )}

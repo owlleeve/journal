@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Lock } from 'lucide-react';
 import { Layout } from '@/components/Layout';
 import { useAuth } from '@/context/AuthContext';
@@ -8,7 +8,6 @@ import { isFirebaseConfigured } from '@/lib/firebase';
 export function LoginPage() {
   const { isOwner, isLoading, authError, clearAuthError, signInWithGoogle, signInWithEmail } =
     useAuth();
-  const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || '/archive';
 
@@ -24,16 +23,14 @@ export function LoginPage() {
     e.preventDefault();
     if (!email.trim() || !password) return;
     setSubmitting(true);
-    const ok = await signInWithEmail(email, password);
+    await signInWithEmail(email, password);
     setSubmitting(false);
-    if (ok) navigate(redirectTo, { replace: true });
   };
 
   const handleGoogleLogin = async () => {
     setSubmitting(true);
-    const ok = await signInWithGoogle();
+    await signInWithGoogle();
     setSubmitting(false);
-    if (ok) navigate(redirectTo, { replace: true });
   };
 
   return (

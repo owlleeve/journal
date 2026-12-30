@@ -1,9 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Bold,
   Check,
   Cloud,
@@ -27,6 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthenticatedImage, getCoverImageStyle } from '@/components/AuthenticatedImage';
+import { MarkdownContent, type TextAlignment } from '@/components/MarkdownContent';
 import { useChapters, useTags } from '@/hooks/useSiteSettings';
 import { isFirebaseConfigured } from '@/lib/firebase';
 import { createNewEntryId, moveEntryToTrash, saveEntry } from '@/services/entries';
@@ -339,15 +351,183 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
     }
     const start = el.selectionStart;
     const end = el.selectionEnd;
-    const selected = content.slice(start, end) || placeholder;
+    const rawSelected = content.slice(start, end);
+
+    // Toggle off inline wrapper (e.g. **bold** or *italic*) when already wrapped
+    if (after && rawSelected) {
+      const hasOuterWrap =
+        start >= before.length &&
+        content.slice(start - before.length, start) === before &&
+        content.slice(end, end + after.length) === after;
+      if (hasOuterWrap) {
+        const next = `${content.slice(0, start - before.length)}${rawSelected}${content.slice(end + after.length)}`;
+        markDirty();
+        setContent(next);
+        window.requestAnimationFrame(() => {
+          el.focus();
+          el.setSelectionRange(start - before.length, end - before.length);
+        });
+        return;
+      }
+      if (
+        rawSelected.length >= before.length + after.length &&
+        rawSelected.startsWith(before) &&
+        rawSelected.endsWith(after)
+      ) {
+        const unwrapped = rawSelected.slice(before.length, rawSelected.length - after.length);
+        const next = `${content.slice(0, start)}${unwrapped}${content.slice(end)}`;
+        markDirty();
+        setContent(next);
+        window.requestAnimationFrame(() => {
+          el.focus();
+          el.setSelectionRange(start, start + unwrapped.length);
+        });
+        return;
+      }
+    }
+
+    const selected = rawSelected || placeholder;
     const next = `${content.slice(0, start)}${before}${selected}${after}${content.slice(end)}`;
     markDirty();
     setContent(next);
     window.requestAnimationFrame(() => {
       el.focus();
-      const cursor = start + before.length + selected.length;
-      el.setSelectionRange(cursor, cursor);
+      if (!rawSelected && placeholder) {
+        el.setSelectionRange(start + before.length, start + before.length + placeholder.length);
+      } else {
+        const cursor = start + before.length + selected.length;
+        el.setSelectionRange(cursor, cursor);
+      }
     });
+  };
+
+  const applyAlignment = (align: TextAlignment) => {
+    const el = textareaRef.current;
+    if (!el) {
+      markDirty();
+      setContent((prev) => `${prev}${prev && !prev.endsWith('\n') ? '\n' : ''}:::${align}\n\n:::`);
+      return;
+    }
+
+    let start = el.selectionStart;
+    let end = el.selectionEnd;
+
+    // If nothing is selected, target the current paragraph block
+    if (start === end) {
+      const beforeCursor = content.slice(0, start);
+      const afterCursor = content.slice(end);
+      const prevBreak = beforeCursor.lastIndexOf('\n\n');
+      const nextBreak = afterCursor.indexOf('\n\n');
+      start = prevBreak === -1 ? 0 : prevBreak + 2;
+      end = nextBreak === -1 ? content.length : end + nextBreak;
+    }
+
+    const rawTarget = content.slice(start, end);
+    const trimmedTarget = rawTarget.trim();
+
+    if (!trimmedTarget) {
+      const openTag = `:::${align}\n`;
+      const closeTag = `\n:::`;
+      const next = `${content.slice(0, start)}${openTag}${closeTag}${content.slice(end)}`;
+      markDirty();
+      setContent(next);
+      window.requestAnimationFrame(() => {
+        el.focus();
+        const cursor = start + openTag.length;
+        el.setSelectionRange(cursor, cursor);
+      });
+      return;
+    }
+
+    const existingMatch = trimmedTarget.match(
+      /^:::(left|center|right|justify)\s*\r?\n([\s\S]*?)\r?\n:::$/
+    );
+
+    let replacement: string;
+    if (existingMatch) {
+      const existingAlign = existingMatch[1] as TextAlignment;
+      const inner = existingMatch[2];
+      // Clicking the same alignment again unwraps back to normal text
+      replacement = existingAlign === align ? inner : `:::${align}\n${inner}\n:::`;
+    } else {
+      replacement = `:::${align}\n${trimmedTarget}\n:::`;
+    }
+
+    const next = `${content.slice(0, start)}${replacement}${content.slice(end)}`;
+    markDirty();
+    setContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start, start + replacement.length);
+    });
+  };
+
+  const handleEditorKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod) return;
+
+    const key = e.key.toLowerCase();
+    if (!e.shiftKey && !e.altKey) {
+      if (key === 'b') {
+        e.preventDefault();
+        insertMarkdown('**', '**', 'bold text');
+        return;
+      }
+      if (key === 'i') {
+        e.preventDefault();
+        insertMarkdown('*', '*', 'italic text');
+        return;
+      }
+      if (key === 'k') {
+        e.preventDefault();
+        insertMarkdown('[', '](https://)', 'link text');
+        return;
+      }
+      if (key === 's') {
+        e.preventDefault();
+        if (isFirebaseConfigured && (title.trim() || content.trim())) {
+          void persistToFirestore();
+        }
+        return;
+      }
+    }
+
+    if (e.shiftKey && !e.altKey) {
+      if (e.code === 'Digit2') {
+        e.preventDefault();
+        insertMarkdown('## ', '', 'Section heading');
+        return;
+      }
+      if (e.code === 'Digit8') {
+        e.preventDefault();
+        insertMarkdown('- ', '', 'List item');
+        return;
+      }
+      if (e.code === 'Period') {
+        e.preventDefault();
+        insertMarkdown('> ', '', 'A quiet thought');
+        return;
+      }
+      if (key === 'l') {
+        e.preventDefault();
+        applyAlignment('left');
+        return;
+      }
+      if (key === 'e') {
+        e.preventDefault();
+        applyAlignment('center');
+        return;
+      }
+      if (key === 'r') {
+        e.preventDefault();
+        applyAlignment('right');
+        return;
+      }
+      if (key === 'j') {
+        e.preventDefault();
+        applyAlignment('justify');
+      }
+    }
   };
 
   const handleCoverSelect = (e: ChangeEvent<HTMLInputElement>) => {
@@ -514,7 +694,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
       const safeAlt = uploaded.name.replace(/[\[\]]/g, '').trim() || 'image';
       markDirty();
       setAttachments((prev) => [...prev, uploaded]);
-      insertMarkdown(`\n![${safeAlt}](${uploaded.secureUrl})\n`);
+      insertMarkdown(`![${safeAlt}](${uploaded.secureUrl})`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Image upload failed.');
     } finally {
@@ -718,7 +898,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Bold"
+                    title="Bold (Ctrl+B)"
                     onClick={() => insertMarkdown('**', '**', 'bold text')}
                   >
                     <Bold size={15} />
@@ -726,7 +906,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Italic"
+                    title="Italic (Ctrl+I)"
                     onClick={() => insertMarkdown('*', '*', 'italic text')}
                   >
                     <Italic size={15} />
@@ -734,35 +914,73 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Heading"
-                    onClick={() => insertMarkdown('\n## ', '', 'Section heading')}
+                    title="Heading (Ctrl+Shift+2)"
+                    onClick={() => insertMarkdown('## ', '', 'Section heading')}
                   >
                     <Heading2 size={15} />
                   </button>
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Quote"
-                    onClick={() => insertMarkdown('\n> ', '', 'A quiet thought')}
+                    title="Quote (Ctrl+Shift+.)"
+                    onClick={() => insertMarkdown('> ', '', 'A quiet thought')}
                   >
                     <Quote size={15} />
                   </button>
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Bullet list"
-                    onClick={() => insertMarkdown('\n- ', '', 'List item')}
+                    title="Bullet list (Ctrl+Shift+8)"
+                    onClick={() => insertMarkdown('- ', '', 'List item')}
                   >
                     <List size={15} />
                   </button>
                   <button
                     type="button"
                     className="toolbar-btn"
-                    title="Link"
+                    title="Link (Ctrl+K)"
                     onClick={() => insertMarkdown('[', '](https://)', 'link text')}
                   >
                     <Link2 size={15} />
                   </button>
+
+                  <span className="toolbar-divider" aria-hidden="true" />
+
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Align left (Ctrl+Shift+L)"
+                    onClick={() => applyAlignment('left')}
+                  >
+                    <AlignLeft size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Align center (Ctrl+Shift+E)"
+                    onClick={() => applyAlignment('center')}
+                  >
+                    <AlignCenter size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Align right (Ctrl+Shift+R)"
+                    onClick={() => applyAlignment('right')}
+                  >
+                    <AlignRight size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-btn"
+                    title="Justify (Ctrl+Shift+J)"
+                    onClick={() => applyAlignment('justify')}
+                  >
+                    <AlignJustify size={15} />
+                  </button>
+
+                  <span className="toolbar-divider" aria-hidden="true" />
+
                   <label
                     className="toolbar-btn"
                     title={
@@ -793,6 +1011,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                   className="editor-textarea"
                   placeholder="Begin writing in Markdown…"
                   value={content}
+                  onKeyDown={handleEditorKeyDown}
                   onChange={(e) => {
                     markDirty();
                     setContent(e.target.value);
@@ -835,7 +1054,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                                   <button
                                     type="button"
                                     className="editor-photo-card__btn"
-                                    onClick={() => insertMarkdown(`\n![${safeAlt}](${photo.url})\n`)}
+                                    onClick={() => insertMarkdown(`![${safeAlt}](${photo.url})`)}
                                   >
                                     Insert
                                   </button>
@@ -874,16 +1093,7 @@ export function EntryEditor({ initialEntry, mode }: EntryEditorProps) {
                 {title || 'Untitled Entry'}
               </h1>
               <div className="prose">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    img: ({ src, alt }) => (
-                      <AuthenticatedImage src={src} alt={alt || ''} />
-                    ),
-                  }}
-                >
-                  {content || '*Nothing written yet.*'}
-                </ReactMarkdown>
+                <MarkdownContent content={content || '*Nothing written yet.*'} />
               </div>
             </div>
           )}

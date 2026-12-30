@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { ArrowLeft, Calendar, Clock, Lock, PenLine } from 'lucide-react';
 import { AuthenticatedImage } from '@/components/AuthenticatedImage';
 import { Layout } from '@/components/Layout';
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { useAuth } from '@/context/AuthContext';
 import { useSiteSettings } from '@/hooks/useSiteSettings';
 import { isFirebaseConfigured } from '@/lib/firebase';
@@ -139,16 +138,7 @@ export function EntryDetailPage() {
             )}
 
             <div className={proseClass}>
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  img: ({ src, alt }) => (
-                    <AuthenticatedImage src={src} alt={alt || ''} />
-                  ),
-                }}
-              >
-                {entry.content}
-              </ReactMarkdown>
+              <MarkdownContent content={entry.content} />
             </div>
 
             {entry.tags.length > 0 && (

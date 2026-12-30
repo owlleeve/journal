@@ -664,8 +664,36 @@ button {
 }
 
 .prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
   border-radius: var(--radius-md);
-  margin: 1.8em auto;
+  margin: 0.45em 0;
+}
+
+.prose-align--left {
+  text-align: left;
+}
+
+.prose-align--center {
+  text-align: center;
+}
+
+.prose-align--center img {
+  margin-inline: auto;
+}
+
+.prose-align--right {
+  text-align: right;
+}
+
+.prose-align--right img {
+  margin-left: auto;
+}
+
+.prose-align--justify {
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .prose hr {
